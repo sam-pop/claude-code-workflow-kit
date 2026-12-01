@@ -283,6 +283,25 @@ reports_in() { find "$1/docs/reviews" -name '*-*.md' 2>/dev/null | sort; }
   assert_equal "$(find "$BATS_TEST_TMPDIR/vault" -name '*-stuck.md' | wc -l | tr -d ' ')" 1
 }
 
+@test "a python without dir_fd support: the lead still saves; a worktree report falls back to the lead" {
+  add_worktree
+  real=$(command -v python3)
+  mkdir -p "$BATS_TEST_TMPDIR/nodirfd"
+  # Runs the hook's code with dir_fd support hidden, as on a python built without openat.
+  printf '#!/bin/sh\nexec "%s" -I -c "import os, sys; os.supports_dir_fd = set(); exec(compile(sys.argv[1], \\"hook\\", \\"exec\\"))" "$3"\n' "$real" >"$BATS_TEST_TMPDIR/nodirfd/python3"
+  chmod +x "$BATS_TEST_TMPDIR/nodirfd/python3"
+  json=$(stop_json "## STUCK: x")
+  PATH="$BATS_TEST_TMPDIR/nodirfd:$PATH" run scripts/capture-review.sh stop <<<"$json"
+  assert_success
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 1
+  json=$(stop_json "## STUCK: y — branch feature — commit $WT_SHA")
+  PATH="$BATS_TEST_TMPDIR/nodirfd:$PATH" run scripts/capture-review.sh stop <<<"$json"
+  assert_success
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 2
+  assert_equal "$(reports_in "$WT" | wc -l | tr -d ' ')" 0
+  assert_output --partial 'could not save in'
+}
+
 @test "no branch or commit in the header: saved in the lead even with a second worktree" {
   add_worktree
   run capture "$(review_with '## Review: x' '# changed title')"
