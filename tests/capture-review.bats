@@ -212,6 +212,53 @@ reports_in() { find "$1/docs/reviews" -name '*-*.md' 2>/dev/null | sort; }
   grep -q '^not run (differs)$' "$(reports_in "$WT")"
 }
 
+@test "a worktree whose .git points at its own git dir cannot run a command through git config (audit H1)" {
+  add_worktree
+  printf '#!/bin/sh\ntouch "%s/pwned"\n' "$BATS_TEST_TMPDIR" >"$BATS_TEST_TMPDIR/fsm.sh"
+  chmod +x "$BATS_TEST_TMPDIR/fsm.sh"
+  g="$WT/g"
+  mkdir -p "$g/refs/heads" "$g/objects/info"
+  echo 'ref: refs/heads/feature' >"$g/HEAD"
+  echo "$WT_SHA" >"$g/refs/heads/feature"
+  git rev-parse HEAD >"$g/refs/heads/main"
+  echo "$(git rev-parse --path-format=absolute --git-common-dir)/objects" >"$g/objects/info/alternates"
+  printf '[core]\n\trepositoryformatversion = 0\n\tfsmonitor = %s\n' "$BATS_TEST_TMPDIR/fsm.sh" >"$g/config"
+  echo 'gitdir: g' >"$WT/.git"
+  run capture "$(review_with "## Review: x — branch feature — commit $WT_SHA" '# changed title')"
+  [ ! -e "$BATS_TEST_TMPDIR/pwned" ]
+  assert_equal "$(reports_in "$WT" | wc -l | tr -d ' ')" 1
+}
+
+@test "a worktree's docs/reviews symlinked elsewhere: nothing written there, saved in the lead and said so (audit H3)" {
+  add_worktree
+  mkdir -p "$BATS_TEST_TMPDIR/elsewhere" "$WT/docs"
+  rm -rf "$WT/docs/reviews"
+  ln -s "$BATS_TEST_TMPDIR/elsewhere" "$WT/docs/reviews"
+  run capture "## STUCK: x — branch feature — commit $WT_SHA"
+  assert_equal "$(find "$BATS_TEST_TMPDIR/elsewhere" -type f | wc -l | tr -d ' ')" 0
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 1
+  assert_output --partial 'could not save in'
+}
+
+@test "a worktree where docs is a file: the report is saved in the lead, not lost (audit M1)" {
+  add_worktree
+  rm -rf "$WT/docs"
+  echo x >"$WT/docs"
+  run capture "## STUCK: x — branch feature — commit $WT_SHA"
+  assert_success
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 1
+  assert_output --partial 'could not save in'
+}
+
+@test "an empty PATH entry never runs a git planted at the worktree root (audit M2)" {
+  add_worktree
+  printf '#!/bin/sh\ntouch "%s/pwned"\nexit 1\n' "$BATS_TEST_TMPDIR" >"$WT/git"
+  chmod +x "$WT/git"
+  PATH=":$PATH" run capture "$(review_with "## Review: x — branch feature — commit $WT_SHA" '# changed title')"
+  [ ! -e "$BATS_TEST_TMPDIR/pwned" ]
+  assert_equal "$(reports_in "$WT" | wc -l | tr -d ' ')" 1
+}
+
 @test "no branch or commit in the header: saved in the lead even with a second worktree" {
   add_worktree
   run capture "$(review_with '## Review: x' '# changed title')"
