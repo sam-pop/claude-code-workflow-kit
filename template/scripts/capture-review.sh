@@ -61,7 +61,8 @@ elif t.startswith("## STUCK:"):
 else:
     sys.exit(0)
 lead = os.path.realpath(".")
-# Every subprocess runs from a directory an agent may control: drop empty and relative PATH entries.
+# Subprocesses run only in the lead; PATH still keeps only absolute entries, so none is ever resolved
+# against a working directory.
 os.environ["PATH"] = os.pathsep.join(d for d in os.environ.get("PATH", "").split(os.pathsep) if os.path.isabs(d))
 first = t.split("\n", 1)[0]
 def last(p):
@@ -99,6 +100,21 @@ sha = (git("rev-parse", "--short", full) if full else "") or \
 if not re.fullmatch(r"[0-9a-f]{4,40}", sha):
     sha = "nogit"
 def save(root, follow):  # returns (fd, "docs/reviews/<name>") for a new file, or (None, None)
+    # follow: the lead, trusted as it is, by path as before. Otherwise only through directory fds that
+    # follow no symlink; a python without dir_fd support raises, and the caller falls back to the lead.
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    stem = "%s-%s" % (datetime.datetime.now().strftime("%Y-%m-%d-%H%M%S"), sha)
+    names = ["%s%s-%s.md" % (stem, "" if n == 1 else "-%d" % n, kind) for n in range(1, 100)]
+    if follow:
+        os.makedirs(os.path.join(root, "docs", "reviews"), exist_ok=True)
+        for name in names:
+            try:
+                return os.open(os.path.join(root, "docs", "reviews", name), flags, 0o666), "docs/reviews/" + name
+            except FileExistsError:
+                continue
+        return None, None
+    if not (os.open in os.supports_dir_fd and os.mkdir in os.supports_dir_fd and hasattr(os, "O_DIRECTORY")):
+        raise OSError("no dir_fd support")
     fds = [os.open(root, os.O_RDONLY | os.O_DIRECTORY)]
     try:
         for part in ("docs", "reviews"):
@@ -106,13 +122,10 @@ def save(root, follow):  # returns (fd, "docs/reviews/<name>") for a new file, o
                 os.mkdir(part, dir_fd=fds[-1])
             except FileExistsError:
                 pass
-            fds.append(os.open(part, os.O_RDONLY | os.O_DIRECTORY | (0 if follow else os.O_NOFOLLOW), dir_fd=fds[-1]))
-        stem = "%s-%s" % (datetime.datetime.now().strftime("%Y-%m-%d-%H%M%S"), sha)
-        for n in range(1, 100):
-            name = "%s%s-%s.md" % (stem, "" if n == 1 else "-%d" % n, kind)
+            fds.append(os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fds[-1]))
+        for name in names:
             try:
-                return os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=fds[-1]), \
-                    "docs/reviews/" + name
+                return os.open(name, flags, 0o666, dir_fd=fds[-1]), "docs/reviews/" + name
             except FileExistsError:
                 continue
         return None, None

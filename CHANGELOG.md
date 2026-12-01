@@ -11,12 +11,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). `scripts/insta
 ### Upgrade notes
 
 - The reviewer's heading is now `## Review: <change> — branch <branch> — commit <sha>` and the writer's `## STUCK: <change> — branch <branch> — commit <sha>`. A tailored `.claude/agents/reviewer.md` or `writer.md` comes with a `.kit` file: merge that heading line (and the sentence under it) or reports keep landing in the lead's checkout.
-- Only the `— branch <branch>` and `— commit <sha>` tokens are read; a `## Review: <branch> (<sha>)` heading from a downstream template is not parsed and falls back to the lead's checkout.
+- Only the `— branch <branch>` and `— commit <sha>` tokens are read; a `## Review: <branch> (<sha>)` heading from a downstream template is not parsed and falls back to the lead's checkout. The word `branch` in the change text is ignored.
 - Reports already saved in a lead's checkout stay where they are.
 - Routing to another worktree needs git 2.36 or later (`git worktree list --porcelain -z`); with an older git every report is saved in the lead's checkout, as before.
 - Another worktree is treated as untrusted (from the 1.8.1 security audit): the hook runs no git and no script there and only creates the report, without following symlinks; if `docs/reviews/` there is a symlink or cannot be made, the report is saved in the lead's checkout and the session is told. With the verify-review extra on, a report saved in another worktree gets `not run (other worktree)` and the session message says to check it by hand (running `scripts/verify-review.sh` inside that worktree runs the worktree's own code with your permissions, so do it only after checking its `scripts/` and `.git`); verify-review still runs automatically for reports saved in the lead's checkout, now with a 20 s timeout. PATH keeps only absolute entries.
 - With the work in another worktree, the lead's `docs/reviews/` stays empty by design: the report is in the worktree that has the branch, and the session message gives its path. Commit it with the branch before removing the worktree: `git worktree remove --force` deletes untracked reports, and a plain remove deletes git-ignored ones.
-- A heading is read only where `— branch <branch>` or `— commit <sha>` follows the em dash; the word `branch` in the change text is ignored.
 
 ## [1.8] — 2026-11-13
 

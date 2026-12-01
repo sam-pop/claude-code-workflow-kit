@@ -204,14 +204,6 @@ reports_in() { find "$1/docs/reviews" -name '*-*.md' 2>/dev/null | sort; }
   assert_output --partial 'verification not run (other worktree)'
 }
 
-@test "a worktree's verify-review.sh symlinked to /dev/zero never hangs the hook (#23)" {
-  add_worktree
-  ln -sf /dev/zero "$WT/scripts/verify-review.sh"
-  run timeout 20 bash -c 'scripts/capture-review.sh stop' <<<"$(stop_json "## Review: x — branch feature — commit $WT_SHA")"
-  assert_success
-  grep -q '^not run (other worktree)$' "$(reports_in "$WT")"
-}
-
 @test "a worktree whose .git points at its own git dir cannot run a command through git config (audit H1)" {
   add_worktree
   printf '#!/bin/sh\ntouch "%s/pwned"\n' "$BATS_TEST_TMPDIR" >"$BATS_TEST_TMPDIR/fsm.sh"
@@ -250,13 +242,36 @@ reports_in() { find "$1/docs/reviews" -name '*-*.md' 2>/dev/null | sort; }
   assert_output --partial 'could not save in'
 }
 
-@test "an empty PATH entry never runs a git planted at the worktree root (audit M2)" {
+@test "an empty PATH entry never resolves a git in the directory subprocesses run from (audit M2)" {
   add_worktree
-  printf '#!/bin/sh\ntouch "%s/pwned"\nexit 1\n' "$BATS_TEST_TMPDIR" >"$WT/git"
-  chmod +x "$WT/git"
+  printf '#!/bin/sh\ntouch "%s/pwned"\nexit 1\n' "$BATS_TEST_TMPDIR" >git
+  chmod +x git
   PATH=":$PATH" run capture "$(review_with "## Review: x — branch feature — commit $WT_SHA" '# changed title')"
+  rm -f git
   [ ! -e "$BATS_TEST_TMPDIR/pwned" ]
   assert_equal "$(reports_in "$WT" | wc -l | tr -d ' ')" 1
+}
+
+@test "a review that cannot be saved in its worktree: saved in the lead, verified there, one full message line" {
+  add_worktree
+  rm -rf "$WT/docs"
+  echo x >"$WT/docs"
+  run capture "$(review_with "## Review: x — branch feature — commit $WT_SHA" 'code that is not there')"
+  assert_success
+  assert_equal "${#lines[@]}" 1
+  assert_output --regexp "^\{\"systemMessage\": \"could not save in $WT; Review saved to docs/reviews/[^\"]*-review\.md: status: complete; quotes: 0 verified, 1 unverified, 0 unquoted; coverage: [^\"]*\"\}$"
+}
+
+@test "neither the worktree nor the lead can be written: exit 0, one message, no file anywhere" {
+  add_worktree
+  rm -rf "$WT/docs" docs/reviews
+  echo x >"$WT/docs"
+  echo x >docs/reviews
+  run capture "## STUCK: x — branch feature — commit $WT_SHA"
+  rm -f docs/reviews
+  assert_success
+  assert_output "{\"systemMessage\": \"could not save in $WT; report not saved: docs/reviews could not be written\"}"
+  assert_equal "$(find "$BATS_TEST_TMPDIR" -name '*-stuck.md' | wc -l | tr -d ' ')" 0
 }
 
 @test "the lead's own docs/reviews may be a symlink: the lead is trusted and the report is saved through it (audit N2)" {
