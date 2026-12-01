@@ -57,13 +57,15 @@ git ls-files --others --exclude-standard
 Start the report with this heading exactly; the review log saves reports by it, and the main session re-spawns the work at the next rung when the profiles extra is on (`template/docs/rollout.md`, Extras, profiles), and otherwise stops there and takes the report to the owner or the planner:
 
 ```text
-## STUCK: <change>
+## STUCK: <change> — branch <branch> — commit <sha>
 Rung: <n from the prompt> · Trigger: <which rule>
 Failing check: <command> exit <n>, last 20 lines pasted
 Hypotheses tried: one line each, with the result
 Files touched · Git state: `git status --short`, the untracked files and the patch path
 Defaults I picked
 ```
+
+The branch and commit are those of the checkout you worked in (`git branch --show-current`, `git rev-parse --short HEAD`); the review log saves the report in that checkout's worktree. Leave out `— branch …` when HEAD is detached.
 
 ## Report
 

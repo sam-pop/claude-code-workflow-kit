@@ -140,6 +140,158 @@ on_branch_with_readme_change() {
   stop_json "## Review: x"$'\nbody' >"$BATS_TEST_TMPDIR/in.json"
   run scripts/capture-review.sh stop <"$BATS_TEST_TMPDIR/in.json"
   assert_success
-  [[ ! -e "$BATS_TEST_TMPDIR/pwned" ]]
+  [ ! -e "$BATS_TEST_TMPDIR/pwned" ]
   assert_equal "$(saved | wc -l | tr -d ' ')" 1
+}
+
+# --- reports follow the reviewed branch into its worktree (#23) ---
+
+capture() { stop_json "$1" | scripts/capture-review.sh stop; }
+# good_review with another first line.
+review_with() {
+  local r
+  r=$(good_review "$2")
+  printf '%s\n%s\n' "$1" "${r#*$'\n'}"
+}
+# A second worktree on branch feature with a README change; sets WT (resolved path) and WT_SHA (full).
+add_worktree() {
+  git worktree add -q -b feature "${1:-$BATS_TEST_TMPDIR/wt}"
+  WT=$(cd "${1:-$BATS_TEST_TMPDIR/wt}" && pwd -P)
+  echo "# changed title" >"$WT/README.md"
+  git -C "$WT" commit -qam change
+  WT_SHA=$(git -C "$WT" rev-parse HEAD)
+}
+reports_in() { find "$1/docs/reviews" -name '*-*.md' 2>/dev/null | sort; }
+
+@test "a review naming another worktree's branch is saved there, named by the header's commit (#23)" {
+  add_worktree
+  run capture "$(review_with "## Review: x — branch feature — commit $WT_SHA" '# changed title')"
+  assert_success
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 0
+  run reports_in "$WT"
+  assert_output --regexp "/docs/reviews/[0-9-]+-$(git -C "$WT" rev-parse --short "$WT_SHA")-review\.md$"
+}
+
+@test "the message for a report saved in another worktree is one line with its absolute path" {
+  add_worktree
+  run capture "$(review_with "## Review: x — branch feature — commit $WT_SHA" '# changed title')"
+  assert_output --regexp "^\{\"systemMessage\": \"Report saved to $WT/docs/reviews/[^\"]*-review\.md\"\}$"
+}
+
+@test "the header's older commit names the file, not the worktree HEAD (#23)" {
+  add_worktree
+  old=$(git -C "$WT" rev-parse --short HEAD~1)
+  echo more >"$WT/extra.txt"
+  git -C "$WT" add extra.txt
+  git -C "$WT" commit -qm second
+  run capture "$(review_with "## Review: x — branch feature — commit $old" '# changed title')"
+  run reports_in "$WT"
+  assert_output --regexp "-$old-review\.md$"
+}
+
+@test "verification runs against the reviewed worktree, not the lead's checkout (#23)" {
+  add_worktree
+  run capture "$(review_with "## Review: x — branch feature — commit $WT_SHA" '# changed title')"
+  grep -q '^quotes: 1 verified, 0 unverified, 0 unquoted$' "$(reports_in "$WT")"
+}
+
+@test "a worktree's edited verify-review.sh is never run by the hook; the report says not run (differs) (#23)" {
+  add_worktree
+  printf '#!/usr/bin/env bash\ntouch "%s/ran"\necho "status: complete"\n' "$BATS_TEST_TMPDIR" >"$WT/scripts/verify-review.sh"
+  run capture "$(review_with "## Review: x — branch feature — commit $WT_SHA" '# changed title')"
+  [ ! -e "$BATS_TEST_TMPDIR/ran" ]
+  grep -q '^not run (differs)$' "$(reports_in "$WT")"
+  assert_output --partial 'verification not run (differs)'
+}
+
+@test "a worktree's verify-review.sh symlinked to /dev/zero is not read forever: not run (differs) (#23)" {
+  add_worktree
+  ln -sf /dev/zero "$WT/scripts/verify-review.sh"
+  run timeout 20 bash -c 'scripts/capture-review.sh stop' <<<"$(stop_json "## Review: x — branch feature — commit $WT_SHA")"
+  assert_success
+  grep -q '^not run (differs)$' "$(reports_in "$WT")"
+}
+
+@test "no branch or commit in the header: saved in the lead even with a second worktree" {
+  add_worktree
+  run capture "$(review_with '## Review: x' '# changed title')"
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 1
+  assert_equal "$(reports_in "$WT" | wc -l | tr -d ' ')" 0
+}
+
+@test "a branch checked out nowhere: saved in the lead" {
+  add_worktree
+  git branch elsewhere
+  stop_json "## Review: x — branch elsewhere — commit $WT_SHA" | scripts/capture-review.sh stop
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 1
+  assert_equal "$(reports_in "$WT" | wc -l | tr -d ' ')" 0
+}
+
+@test "a worktree directory removed but not pruned: saved in the lead, never re-created" {
+  add_worktree
+  rm -rf "$WT"
+  stop_json "## STUCK: x — branch feature — commit $WT_SHA" | scripts/capture-review.sh stop
+  [ ! -e "$WT" ]
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 1
+}
+
+@test "untrusted header values never name a path: traversal branch and commit are ignored" {
+  add_worktree
+  stop_json "## Review: x — branch ../../x — commit ../zz" | scripts/capture-review.sh stop
+  run find "$BATS_TEST_TMPDIR" -path '*/docs/reviews/*-review.md'
+  assert_equal "${#lines[@]}" 1
+  assert_output --regexp "^$PWD/docs/reviews/[0-9-]+-$(git rev-parse --short HEAD)-review\.md$"
+}
+
+@test "a valid but unknown commit names the file by the target worktree's HEAD" {
+  add_worktree
+  stop_json "## Review: x — branch feature — commit deadbeefdeadbeef" | scripts/capture-review.sh stop
+  run reports_in "$WT"
+  assert_output --regexp "-$(git -C "$WT" rev-parse --short HEAD)-review\.md$"
+}
+
+@test "a commit-only header goes to the one worktree at that commit, else to the lead" {
+  git worktree add -q --detach "$BATS_TEST_TMPDIR/d1"
+  d1=$(cd "$BATS_TEST_TMPDIR/d1" && pwd -P)
+  git -C "$d1" commit -q --allow-empty -m unique
+  stop_json "## Security audit: x — 2026-11-30 — commit $(git -C "$d1" rev-parse HEAD)" | scripts/capture-review.sh stop
+  assert_equal "$(reports_in "$d1" | wc -l | tr -d ' ')" 1
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 0
+  # the lead's own HEAD is also checked out in a second worktree: ambiguous, so the lead
+  git worktree add -q --detach "$BATS_TEST_TMPDIR/d2"
+  stop_json "## Security audit: x — 2026-11-30 — commit $(git rev-parse HEAD)" | scripts/capture-review.sh stop
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 1
+  assert_equal "$(reports_in "$BATS_TEST_TMPDIR/d2" | wc -l | tr -d ' ')" 0
+}
+
+@test "the lead's own branch named in the header: saved in the lead with no message (realpath match)" {
+  on_branch_with_readme_change
+  run capture "$(review_with "## Review: x — branch feature — commit $(git rev-parse HEAD)" '# changed title')"
+  assert_success
+  assert_output ""
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 1
+}
+
+@test "a STUCK handback naming a worktree's branch is saved there (#23)" {
+  add_worktree
+  handback_json "## STUCK: x — branch feature — commit $WT_SHA"$'\nRung: 1' | scripts/capture-review.sh handback
+  run reports_in "$WT"
+  assert_output --regexp -- '-stuck\.md$'
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 0
+}
+
+@test "the words branch protection in the change text do not move the report to a protection worktree" {
+  git worktree add -q -b protection "$BATS_TEST_TMPDIR/prot"
+  run capture "## Review: fix branch protection — commit $(git rev-parse HEAD)"
+  assert_success
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 1
+  assert_equal "$(reports_in "$BATS_TEST_TMPDIR/prot" | wc -l | tr -d ' ')" 0
+}
+
+@test "a made-up quote in a review saved in another worktree: the whole verification line, untruncated, with the absolute path" {
+  add_worktree "$BATS_TEST_TMPDIR/$(printf 'd%.0s' {1..120})/wt"
+  run capture "$(review_with "## Review: x — branch feature — commit $WT_SHA" 'code that is not there')"
+  assert_success
+  assert_equal "${#lines[@]}" 1
+  assert_output --regexp "^\{\"systemMessage\": \"Review saved to $WT/docs/reviews/[^\"]*-review\.md: status: complete; quotes: 0 verified, 1 unverified, 0 unquoted; coverage: 1 changed files, 0 not in ### Coverage\"\}$"
 }

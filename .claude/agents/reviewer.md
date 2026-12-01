@@ -68,10 +68,10 @@ On a newly tailored repo the Standards axis falls back to the classic design sme
 
 ## Output
 
-Start your final message with the heading line exactly as below; the review log saves reports by it.
+Start your final message with the heading line exactly as below; the review log saves reports by it. The branch and commit are those of the checkout you reviewed (`git branch --show-current`, `git rev-parse --short HEAD`); the review log saves the report in that checkout's worktree. Leave out `— branch …` when HEAD is detached, and both parts for a PR you did not check out.
 
 ```text
-## Review: <change>
+## Review: <change> — branch <branch> — commit <sha>
 
 ### Summary
 <1–2 sentences: what was reviewed, merge-ready yes/no>

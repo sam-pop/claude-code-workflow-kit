@@ -2,6 +2,20 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). `scripts/install.sh` reads the version from the first `## [x.y]` heading below.
 
+## [1.8.1] — unreleased
+
+### Fixed
+
+- `scripts/capture-review.sh` saved every report in the lead's checkout, named after that checkout's HEAD, even when the reviewed work was in another git worktree. A reviewer or stuck-writer report whose first line ends `— branch <branch> — commit <sha>` now lands in `docs/reviews/` of the one worktree that has that branch checked out; a security or Codex report (`— commit <sha>`) lands in the one worktree whose HEAD is that commit. With no such worktree, or none named, it is saved in the lead's checkout as before. The file name carries the header's commit, `scripts/verify-review.sh` runs from the worktree the report landed in (only when that copy is byte-identical to the lead checkout's, and then the lead's bytes run; otherwise the block says `not run (differs)`), and a report saved outside the lead's checkout is announced with one session message carrying its absolute path.
+
+### Upgrade notes
+
+- The reviewer's heading is now `## Review: <change> — branch <branch> — commit <sha>` and the writer's `## STUCK: <change> — branch <branch> — commit <sha>`. A tailored `.claude/agents/reviewer.md` or `writer.md` comes with a `.kit` file: merge that heading line (and the sentence under it) or reports keep landing in the lead's checkout.
+- Only the `— branch <branch>` and `— commit <sha>` tokens are read; a `## Review: <branch> (<sha>)` heading from a downstream template is not parsed and falls back to the lead's checkout.
+- Reports already saved in a lead's checkout stay where they are.
+- With the work in another worktree, the lead's `docs/reviews/` stays empty by design: the report is in the worktree that has the branch, and the session message gives its path. Commit it with the branch before removing the worktree: `git worktree remove --force` deletes untracked reports, and a plain remove deletes git-ignored ones.
+- A heading is read only where `— branch <branch>` or `— commit <sha>` follows the em dash; the word `branch` in the change text is ignored.
+
 ## [1.8] — 2026-11-13
 
 ### Changed
