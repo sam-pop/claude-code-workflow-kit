@@ -175,7 +175,7 @@ reports_in() { find "$1/docs/reviews" -name '*-*.md' 2>/dev/null | sort; }
 @test "the message for a report saved in another worktree is one line with its absolute path" {
   add_worktree
   run capture "$(review_with "## Review: x — branch feature — commit $WT_SHA" '# changed title')"
-  assert_output --regexp "^\{\"systemMessage\": \"Report saved to $WT/docs/reviews/[^\"]*-review\.md; verification not run \\(other worktree\\): run scripts/verify-review\\.sh on it there\"\}$"
+  assert_output --regexp "^\{\"systemMessage\": \"Report saved to $WT/docs/reviews/[^\"]*-review\.md; verification not run \\(other worktree\\); check the report by hand\"\}$"
 }
 
 @test "the header's older commit names the file, not the worktree HEAD (#23)" {
@@ -349,5 +349,5 @@ reports_in() { find "$1/docs/reviews" -name '*-*.md' 2>/dev/null | sort; }
   run capture "$(review_with "## Review: x — branch feature — commit $WT_SHA" 'code that is not there')"
   assert_success
   assert_equal "${#lines[@]}" 1
-  assert_output --regexp "^\{\"systemMessage\": \"Report saved to $WT/docs/reviews/[^\"]*-review\.md; verification not run \\(other worktree\\): run scripts/verify-review\\.sh on it there\"\}$"
+  assert_output --regexp "^\{\"systemMessage\": \"Report saved to $WT/docs/reviews/[^\"]*-review\.md; verification not run \\(other worktree\\); check the report by hand\"\}$"
 }

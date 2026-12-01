@@ -26,7 +26,7 @@
 # directory descriptors that follow no symlink. If docs/reviews cannot be made or opened there, the
 # report is saved in the lead and the message says "could not save in <worktree>". verify-review runs
 # only in the lead's checkout (trusted as it is, directory symlinks included); a report saved in another
-# worktree gets "not run (other worktree)", and the message says to run scripts/verify-review.sh there.
+# worktree gets "not run (other worktree)", and the message says to check the report by hand.
 # PATH keeps only absolute entries. Needs git 2.36 (worktree list -z), else every report goes to the lead.
 # When the report is not in the lead's checkout, the hook prints one systemMessage with its absolute path
 # (printable ASCII only, other characters shown as ?, at most 300 characters). Only a `— branch` or
@@ -161,7 +161,7 @@ if kind in ("review", "codex") and os.path.isfile("scripts/verify-review.sh"):
     if why:
         os.write(out, ("\n### Verification\n\nnot run (%s)\n" % why).encode("utf-8"))
         if why == "other worktree":
-            msg += "; verification not run (other worktree): run scripts/verify-review.sh on it there"
+            msg += "; verification not run (other worktree); check the report by hand"
         else:
             msg = "%sReview saved to %s: verification not run (%s); check the report by hand" % (note, shown, why)
     else:
