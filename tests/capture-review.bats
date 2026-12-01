@@ -175,7 +175,7 @@ reports_in() { find "$1/docs/reviews" -name '*-*.md' 2>/dev/null | sort; }
 @test "the message for a report saved in another worktree is one line with its absolute path" {
   add_worktree
   run capture "$(review_with "## Review: x — branch feature — commit $WT_SHA" '# changed title')"
-  assert_output --regexp "^\{\"systemMessage\": \"Report saved to $WT/docs/reviews/[^\"]*-review\.md\"\}$"
+  assert_output --regexp "^\{\"systemMessage\": \"Report saved to $WT/docs/reviews/[^\"]*-review\.md; verification not run \\(other worktree\\): run scripts/verify-review\\.sh on it there\"\}$"
 }
 
 @test "the header's older commit names the file, not the worktree HEAD (#23)" {
@@ -189,27 +189,27 @@ reports_in() { find "$1/docs/reviews" -name '*-*.md' 2>/dev/null | sort; }
   assert_output --regexp "-$old-review\.md$"
 }
 
-@test "verification runs against the reviewed worktree, not the lead's checkout (#23)" {
+@test "the hook never verifies in another worktree; the report says so (audit H1, N1)" {
   add_worktree
   run capture "$(review_with "## Review: x — branch feature — commit $WT_SHA" '# changed title')"
-  grep -q '^quotes: 1 verified, 0 unverified, 0 unquoted$' "$(reports_in "$WT")"
+  grep -q '^not run (other worktree)$' "$(reports_in "$WT")"
 }
 
-@test "a worktree's edited verify-review.sh is never run by the hook; the report says not run (differs) (#23)" {
+@test "a worktree's edited verify-review.sh is never run by the hook (#23)" {
   add_worktree
   printf '#!/usr/bin/env bash\ntouch "%s/ran"\necho "status: complete"\n' "$BATS_TEST_TMPDIR" >"$WT/scripts/verify-review.sh"
   run capture "$(review_with "## Review: x — branch feature — commit $WT_SHA" '# changed title')"
   [ ! -e "$BATS_TEST_TMPDIR/ran" ]
-  grep -q '^not run (differs)$' "$(reports_in "$WT")"
-  assert_output --partial 'verification not run (differs)'
+  grep -q '^not run (other worktree)$' "$(reports_in "$WT")"
+  assert_output --partial 'verification not run (other worktree)'
 }
 
-@test "a worktree's verify-review.sh symlinked to /dev/zero is not read forever: not run (differs) (#23)" {
+@test "a worktree's verify-review.sh symlinked to /dev/zero never hangs the hook (#23)" {
   add_worktree
   ln -sf /dev/zero "$WT/scripts/verify-review.sh"
   run timeout 20 bash -c 'scripts/capture-review.sh stop' <<<"$(stop_json "## Review: x — branch feature — commit $WT_SHA")"
   assert_success
-  grep -q '^not run (differs)$' "$(reports_in "$WT")"
+  grep -q '^not run (other worktree)$' "$(reports_in "$WT")"
 }
 
 @test "a worktree whose .git points at its own git dir cannot run a command through git config (audit H1)" {
@@ -257,6 +257,15 @@ reports_in() { find "$1/docs/reviews" -name '*-*.md' 2>/dev/null | sort; }
   PATH=":$PATH" run capture "$(review_with "## Review: x — branch feature — commit $WT_SHA" '# changed title')"
   [ ! -e "$BATS_TEST_TMPDIR/pwned" ]
   assert_equal "$(reports_in "$WT" | wc -l | tr -d ' ')" 1
+}
+
+@test "the lead's own docs/reviews may be a symlink: the lead is trusted and the report is saved through it (audit N2)" {
+  mkdir -p "$BATS_TEST_TMPDIR/vault"
+  rm -rf docs/reviews
+  ln -s "$BATS_TEST_TMPDIR/vault" docs/reviews
+  run capture "## STUCK: x"
+  assert_success
+  assert_equal "$(find "$BATS_TEST_TMPDIR/vault" -name '*-stuck.md' | wc -l | tr -d ' ')" 1
 }
 
 @test "no branch or commit in the header: saved in the lead even with a second worktree" {
@@ -335,10 +344,10 @@ reports_in() { find "$1/docs/reviews" -name '*-*.md' 2>/dev/null | sort; }
   assert_equal "$(reports_in "$BATS_TEST_TMPDIR/prot" | wc -l | tr -d ' ')" 0
 }
 
-@test "a made-up quote in a review saved in another worktree: the whole verification line, untruncated, with the absolute path" {
+@test "a report saved in another worktree under a long path: one message line with the whole absolute path" {
   add_worktree "$BATS_TEST_TMPDIR/$(printf 'd%.0s' {1..120})/wt"
   run capture "$(review_with "## Review: x — branch feature — commit $WT_SHA" 'code that is not there')"
   assert_success
   assert_equal "${#lines[@]}" 1
-  assert_output --regexp "^\{\"systemMessage\": \"Review saved to $WT/docs/reviews/[^\"]*-review\.md: status: complete; quotes: 0 verified, 1 unverified, 0 unquoted; coverage: 1 changed files, 0 not in ### Coverage\"\}$"
+  assert_output --regexp "^\{\"systemMessage\": \"Report saved to $WT/docs/reviews/[^\"]*-review\.md; verification not run \\(other worktree\\): run scripts/verify-review\\.sh on it there\"\}$"
 }
