@@ -65,9 +65,11 @@ lead = os.path.realpath(".")
 # against a working directory.
 os.environ["PATH"] = os.pathsep.join(d for d in os.environ.get("PATH", "").split(os.pathsep) if os.path.isabs(d))
 first = t.split("\n", 1)[0]
-# Only the suffix ending the line counts, so title text can never supply a token. The branch is only
-# compared with the worktree list, never passed to git or a path, so any non-space name is accepted.
-m = re.search(r"\u2014\s*branch\s+(\S{1,200})\s+\u2014\s*commit\s+([0-9a-fA-F]{4,64})\s*$", first) or \
+# Only the suffix ending the line counts: title text supplies a token only when it ends the line, and a
+# branch only in a review or STUCK report (the security and Codex headers never carry one). The branch is
+# only compared with the worktree list, never passed to git or a path, so any non-space name is accepted.
+m = kind in ("review", "stuck") and \
+    re.search(r"\u2014\s*branch\s+(\S{1,200})\s+\u2014\s*commit\s+([0-9a-fA-F]{4,64})\s*$", first) or \
     re.search(r"()\u2014\s*commit\s+([0-9a-fA-F]{4,64})\s*$", first)
 b, c = m.groups() if m else ("", "")
 def git(*a):

@@ -327,10 +327,12 @@ reports_in() { find "$1/docs/reviews" -name '*-*.md' 2>/dev/null | sort; }
 
 @test "untrusted header values never name a path: traversal branch and commit are ignored" {
   add_worktree
-  stop_json "## Review: x — branch ../../x — commit ../zz" | scripts/capture-review.sh stop
+  stop_json "## Review: x — branch ../../x — commit $(git rev-parse --short HEAD)" | scripts/capture-review.sh stop
+  stop_json "## Review: x — branch feature — commit ../zz" | scripts/capture-review.sh stop
+  # both land in the lead: the branch matches no worktree, and a commit that is not hex is no token
   run find "$BATS_TEST_TMPDIR" -path '*/docs/reviews/*-review.md'
-  assert_equal "${#lines[@]}" 1
-  assert_output --regexp "^$PWD/docs/reviews/[0-9-]+-$(git rev-parse --short HEAD)-review\.md$"
+  assert_equal "${#lines[@]}" 2
+  assert_equal "$(printf '%s\n' "${lines[@]}" | grep -cE "^$PWD/docs/reviews/[0-9-]+-$(git rev-parse --short HEAD)(-2)?-review\.md$")" 2
 }
 
 @test "a valid but unknown commit names the file by the target worktree's HEAD" {
@@ -393,7 +395,7 @@ reports_in() { find "$1/docs/reviews" -name '*-*.md' 2>/dev/null | sort; }
   fx=$(cd "$BATS_TEST_TMPDIR/fx" && pwd -P)
   old=$(git -C "$fx" rev-parse --short HEAD)
   git -C "$fx" commit -q --allow-empty -m advanced
-  # the reviewed commit is no longer any worktree's HEAD: only the branch can find the worktree
+  # the reviewed commit is now only the lead's HEAD: routing by commit picks the lead, so only the branch finds fx
   stop_json "## Review: x — branch fix+docs — commit $old" | scripts/capture-review.sh stop
   assert_equal "$(reports_in "$fx" | wc -l | tr -d ' ')" 1
   assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 0
@@ -404,6 +406,16 @@ reports_in() { find "$1/docs/reviews" -name '*-*.md' 2>/dev/null | sort; }
   stop_json "## Security audit: docs — branch protection behavior — commit $(git rev-parse --short HEAD)" | scripts/capture-review.sh stop
   # the commit is checked out in both the lead and prot: ambiguous, so the lead
   assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 1
+  assert_equal "$(reports_in "$BATS_TEST_TMPDIR/prot" | wc -l | tr -d ' ')" 0
+}
+
+@test "a security audit title ending in a one-word em-dash branch phrase still routes by commit (reviewer 37539b9)" {
+  git worktree add -q -b protection "$BATS_TEST_TMPDIR/prot"
+  git worktree add -q --detach "$BATS_TEST_TMPDIR/d1"
+  d1=$(cd "$BATS_TEST_TMPDIR/d1" && pwd -P)
+  git -C "$d1" commit -q --allow-empty -m unique
+  stop_json "## Security audit: docs — branch protection — commit $(git -C "$d1" rev-parse --short HEAD)" | scripts/capture-review.sh stop
+  assert_equal "$(reports_in "$d1" | wc -l | tr -d ' ')" 1
   assert_equal "$(reports_in "$BATS_TEST_TMPDIR/prot" | wc -l | tr -d ' ')" 0
 }
 
