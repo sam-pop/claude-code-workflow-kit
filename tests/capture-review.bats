@@ -385,3 +385,42 @@ reports_in() { find "$1/docs/reviews" -name '*-*.md' 2>/dev/null | sort; }
   assert_equal "${#lines[@]}" 1
   assert_output --regexp "^\{\"systemMessage\": \"Report saved to $WT/docs/reviews/[^\"]*-review\.md; verification not run \\(other worktree\\); check the report by hand\"\}$"
 }
+
+# --- PR #28 Codex review ---
+
+@test "a branch name with characters outside [A-Za-z0-9._/-] still routes by branch (Codex 2)" {
+  git worktree add -q -b 'fix+docs' "$BATS_TEST_TMPDIR/fx"
+  fx=$(cd "$BATS_TEST_TMPDIR/fx" && pwd -P)
+  old=$(git -C "$fx" rev-parse --short HEAD)
+  git -C "$fx" commit -q --allow-empty -m advanced
+  # the reviewed commit is no longer any worktree's HEAD: only the branch can find the worktree
+  stop_json "## Review: x — branch fix+docs — commit $old" | scripts/capture-review.sh stop
+  assert_equal "$(reports_in "$fx" | wc -l | tr -d ' ')" 1
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 0
+}
+
+@test "an em-dash branch phrase in a commit-only title is title text, not a branch token (Codex 2)" {
+  git worktree add -q -b protection "$BATS_TEST_TMPDIR/prot"
+  stop_json "## Security audit: docs — branch protection behavior — commit $(git rev-parse --short HEAD)" | scripts/capture-review.sh stop
+  # the commit is checked out in both the lead and prot: ambiguous, so the lead
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 1
+  assert_equal "$(reports_in "$BATS_TEST_TMPDIR/prot" | wc -l | tr -d ' ')" 0
+}
+
+@test "a commit abbreviated to 4 hex digits (core.abbrev=4) still routes (Codex 3)" {
+  git worktree add -q --detach "$BATS_TEST_TMPDIR/d1"
+  d1=$(cd "$BATS_TEST_TMPDIR/d1" && pwd -P)
+  git -C "$d1" commit -q --allow-empty -m unique
+  stop_json "## Security audit: x — 2026-12-02 — commit $(git -C "$d1" rev-parse --short=4 HEAD)" | scripts/capture-review.sh stop
+  assert_equal "$(reports_in "$d1" | wc -l | tr -d ' ')" 1
+}
+
+@test "a report with a lone surrogate is saved whole, with the bad character escaped (Codex 4)" {
+  run scripts/capture-review.sh stop <<<'{"last_assistant_message": "## Security audit: x\nbad \ud800 char\nend"}'
+  assert_success
+  assert_output ""
+  f=$(saved)
+  grep -q '^## Security audit: x$' "$f"
+  grep -q '^bad \\ud800 char$' "$f"
+  grep -q '^end$' "$f"
+}

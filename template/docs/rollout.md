@@ -147,7 +147,7 @@ Stop means the briefs go to the planner and the owner is told. Name the rung and
 
 - Cost per merged change above baseline after 60 days on the first repo → stop rolling out; shrink the kit (drop the planner, then the writer) before trying again.
 - Agreement rate under 40% for two months → drop the reviewer to a lint-only gate and rework the two lists.
-- Review log empty for 30 days **while reviews ran** (check that `docs/reviews/` gets new files; if it doesn't, the hook is broken, not the loop) → drop the loop and keep the rest.
+- Review log empty for 30 days **while reviews ran** (check that `docs/reviews/` gets new files in the worktrees where the reviews ran: the lead's stays empty when the work is in another worktree, and `review-stats.sh` counts only its own checkout's; if no worktree's folder gets them, the hook is broken, not the loop) → drop the loop and keep the rest.
 
 Compare medians, not means: a single-owner repo produces tens of tasks a month. Subscription quota weighting per model is unpublished, so measure spend with `/usage` and the served model with `/tasks`.
 

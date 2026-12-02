@@ -29,8 +29,8 @@
 # worktree gets "not run (other worktree)", and the message says to check the report by hand.
 # PATH keeps only absolute entries. Needs git 2.36 (worktree list -z), else every report goes to the lead.
 # When the report is not in the lead's checkout, the hook prints one systemMessage with its absolute path
-# (printable ASCII only, other characters shown as ?, at most 300 characters). Only a `— branch` or
-# `— commit` token is read.
+# (printable ASCII only, other characters shown as ?, at most 300 characters). Only the tokens ending
+# the first line are read; <sha> is 4 to 64 hex digits.
 # Files: docs/reviews/<date>-<time>-<sha>-<kind>.md; a second report in the same second gets -2, -3, …
 # before the kind, and an existing file is never overwritten.
 # Usage: capture-review.sh <stop|handback> with the hook JSON on stdin; CLAUDE_PROJECT_DIR is the repo.
@@ -65,11 +65,11 @@ lead = os.path.realpath(".")
 # against a working directory.
 os.environ["PATH"] = os.pathsep.join(d for d in os.environ.get("PATH", "").split(os.pathsep) if os.path.isabs(d))
 first = t.split("\n", 1)[0]
-def last(p):
-    m = re.findall(p, first)
-    return m[-1] if m else None
-b = last(r"\u2014\s*branch\s+([A-Za-z0-9._/-]{1,200})(?=\s|$)")
-c = last(r"\u2014\s*commit\s+([0-9a-fA-F]{7,40})(?=\s|$)")
+# Only the suffix ending the line counts, so title text can never supply a token. The branch is only
+# compared with the worktree list, never passed to git or a path, so any non-space name is accepted.
+m = re.search(r"\u2014\s*branch\s+(\S{1,200})\s+\u2014\s*commit\s+([0-9a-fA-F]{4,64})\s*$", first) or \
+    re.search(r"()\u2014\s*commit\s+([0-9a-fA-F]{4,64})\s*$", first)
+b, c = m.groups() if m else ("", "")
 def git(*a):
     try:
         r = subprocess.run(["git"] + list(a), capture_output=True, text=True, timeout=2)
@@ -97,7 +97,7 @@ target = os.path.realpath(hit[0]["worktree"]) if len(hit) == 1 else lead
 head = hit[0].get("HEAD", "") if target != lead else "HEAD"
 sha = (git("rev-parse", "--short", full) if full else "") or \
     (git("rev-parse", "--short", head) if re.fullmatch(r"[0-9a-f]{40,64}|HEAD", head) else "")
-if not re.fullmatch(r"[0-9a-f]{4,40}", sha):
+if not re.fullmatch(r"[0-9a-f]{4,64}", sha):
     sha = "nogit"
 def save(root, follow):  # returns (fd, "docs/reviews/<name>") for a new file, or (None, None)
     # follow: the lead, trusted as it is, by path as before. Otherwise only through directory fds that
@@ -136,6 +136,8 @@ def save(root, follow):  # returns (fd, "docs/reviews/<name>") for a new file, o
 def safe(line):  # printable ASCII only: the message reaches the session with more authority than a file
     return re.sub(r"[^ -~]", "?", line)[:300]
 
+# Encoded before any file exists: a lone surrogate in the JSON is written as a visible escape.
+data = (t.rstrip() + "\n").encode("utf-8", "backslashreplace")
 note = ""
 out = None
 if target != lead:
@@ -154,7 +156,7 @@ if out is None:
     if out is None:
         print(json.dumps({"systemMessage": "%sreport not saved: docs/reviews could not be written" % note}))
         sys.exit(0)
-os.write(out, (t.rstrip() + "\n").encode("utf-8"))
+os.write(out, data)
 shown = path if target == lead else safe(os.path.join(target, path))
 msg = "" if target == lead and not note else "%sReport saved to %s" % (note, shown)
 if kind in ("review", "codex") and os.path.isfile("scripts/verify-review.sh"):
