@@ -327,12 +327,13 @@ reports_in() { find "$1/docs/reviews" -name '*-*.md' 2>/dev/null | sort; }
 
 @test "untrusted header values never name a path: traversal branch and commit are ignored" {
   add_worktree
-  stop_json "## Review: x — branch ../../x — commit $(git rev-parse --short HEAD)" | scripts/capture-review.sh stop
+  # the commit is the other worktree's: the lead proves the branch was read and never yielded to it
+  stop_json "## Review: x — branch ../../x — commit $WT_SHA" | scripts/capture-review.sh stop
+  # a commit that is not hex is no token at all: the lead, though the branch names a worktree
   stop_json "## Review: x — branch feature — commit ../zz" | scripts/capture-review.sh stop
-  # both land in the lead: the branch matches no worktree, and a commit that is not hex is no token
   run find "$BATS_TEST_TMPDIR" -path '*/docs/reviews/*-review.md'
   assert_equal "${#lines[@]}" 2
-  assert_equal "$(printf '%s\n' "${lines[@]}" | grep -cE "^$PWD/docs/reviews/[0-9-]+-$(git rev-parse --short HEAD)(-2)?-review\.md$")" 2
+  assert_equal "$(printf '%s\n' "${lines[@]}" | grep -c "^$PWD/docs/reviews/")" 2
 }
 
 @test "a valid but unknown commit names the file by the target worktree's HEAD" {
@@ -401,9 +402,9 @@ reports_in() { find "$1/docs/reviews" -name '*-*.md' 2>/dev/null | sort; }
   assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 0
 }
 
-@test "an em-dash branch phrase in a commit-only title is title text, not a branch token (Codex 2)" {
+@test "an em-dash branch phrase inside a title is title text, not a branch token (Codex 2)" {
   git worktree add -q -b protection "$BATS_TEST_TMPDIR/prot"
-  stop_json "## Security audit: docs — branch protection behavior — commit $(git rev-parse --short HEAD)" | scripts/capture-review.sh stop
+  stop_json "## Review: docs — branch protection behavior — commit $(git rev-parse --short HEAD)" | scripts/capture-review.sh stop
   # the commit is checked out in both the lead and prot: ambiguous, so the lead
   assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 1
   assert_equal "$(reports_in "$BATS_TEST_TMPDIR/prot" | wc -l | tr -d ' ')" 0
@@ -417,6 +418,18 @@ reports_in() { find "$1/docs/reviews" -name '*-*.md' 2>/dev/null | sort; }
   stop_json "## Security audit: docs — branch protection — commit $(git -C "$d1" rev-parse --short HEAD)" | scripts/capture-review.sh stop
   assert_equal "$(reports_in "$d1" | wc -l | tr -d ' ')" 1
   assert_equal "$(reports_in "$BATS_TEST_TMPDIR/prot" | wc -l | tr -d ' ')" 0
+}
+
+@test "a branch name with a non-ASCII space or over 200 characters still routes by branch (Codex round 2)" {
+  long=$(printf 'b%.0s' {1..201})
+  for br in "fix$(printf '\302\240')docs" "$long"; do
+    git worktree add -q -b "$br" "$BATS_TEST_TMPDIR/w-${#br}"
+    w=$(cd "$BATS_TEST_TMPDIR/w-${#br}" && pwd -P)
+    old=$(git -C "$w" rev-parse --short HEAD)
+    git -C "$w" commit -q --allow-empty -m advanced
+    stop_json "## Review: x — branch $br — commit $old" | scripts/capture-review.sh stop
+    assert_equal "$(reports_in "$w" | wc -l | tr -d ' ')" 1
+  done
 }
 
 @test "a commit abbreviated to 4 hex digits (core.abbrev=4) still routes (Codex 3)" {
