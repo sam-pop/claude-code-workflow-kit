@@ -216,7 +216,7 @@ root_check_repo() {
   run "$R/scripts/check.sh" lint --changed
   assert_failure 1
   assert_output --partial "MD012"
-  run env CLAUDE_PROJECT_DIR="$R" "$R/scripts/lint-hook.sh"
+  run env CLAUDE_PROJECT_DIR="$R" "$R/scripts/lint-hook.sh" </dev/null
   assert_failure 2
   assert_output --partial "MD012"
   [[ ! -e "$BATS_TEST_TMPDIR/ran-cli2-cjs" ]]
@@ -394,6 +394,14 @@ edit_hook() { printf '{"tool_name":"Edit","tool_input":{"file_path":"%s"}}' "$1"
   git worktree add -q "$BATS_TEST_TMPDIR/wt" -b wt
   echo x >>"$BATS_TEST_TMPDIR/wt/README.md"
   run edit_hook "$BATS_TEST_TMPDIR/wt/README.md"
+  assert_success
+  assert_output ""
+}
+
+@test "lint hook: a NotebookEdit (notebook_path) in a sibling worktree neither lints nor blocks (issue 27, reviewer)" {
+  failing_lint
+  git worktree add -q "$BATS_TEST_TMPDIR/wt" -b wt
+  run bash -c "printf '{\"tool_name\":\"NotebookEdit\",\"tool_input\":{\"notebook_path\":\"%s\"}}' '$BATS_TEST_TMPDIR/wt/n.ipynb' | scripts/lint-hook.sh"
   assert_success
   assert_output ""
 }

@@ -494,18 +494,21 @@ reports_in() { find "$1/docs/reviews" -name '*-*.md' 2>/dev/null | sort; }
   assert_output "{\"systemMessage\": \"Report saved to ${full:0:300}\"}"
 }
 
-@test "every git the hook runs runs in the lead, with no GIT_DIR, even when the report goes elsewhere (issue 29)" {
+@test "every git the hook runs runs in the lead, with no GIT_DIR, GIT_WORK_TREE or -C, even when the report goes elsewhere (issue 29)" {
   add_worktree
   real=$(command -v git)
   mkdir -p "$BATS_TEST_TMPDIR/gw"
-  printf '#!/bin/sh\nprintf "%%s|%%s\\n" "$(pwd -P)" "${GIT_DIR-}" >>"%s/git.log"\nexec "%s" "$@"\n' "$BATS_TEST_TMPDIR" "$real" >"$BATS_TEST_TMPDIR/gw/git"
+  printf '#!/bin/sh\nprintf "%%s|%%s|%%s|%%s\\n" "$(pwd -P)" "${GIT_DIR-}" "${GIT_WORK_TREE-}" "$*" >>"%s/git.log"\nexec "%s" "$@"\n' "$BATS_TEST_TMPDIR" "$real" >"$BATS_TEST_TMPDIR/gw/git"
   chmod +x "$BATS_TEST_TMPDIR/gw/git"
   json=$(stop_json "$(review_with "## Review: x — branch feature — commit $WT_SHA" '# changed title')")
   PATH="$BATS_TEST_TMPDIR/gw:$PATH" run scripts/capture-review.sh stop <<<"$json"
   assert_success
   assert_equal "$(reports_in "$WT" | wc -l | tr -d ' ')" 1
   [ -s "$BATS_TEST_TMPDIR/git.log" ]
-  run grep -cvxF "$(pwd -P)|" "$BATS_TEST_TMPDIR/git.log"
+  # every call: the lead's directory, no GIT_DIR or GIT_WORK_TREE, and no argument that points git elsewhere
+  run grep -cv "^$(pwd -P)|||" "$BATS_TEST_TMPDIR/git.log"
+  assert_output 0
+  run grep -cE -e "$WT" -e '[| ](-C|--git-dir|--work-tree)' "$BATS_TEST_TMPDIR/git.log"
   assert_output 0
 }
 

@@ -14,7 +14,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). `scripts/insta
 
 ### Upgrade notes
 
-- `scripts/lint-hook.sh` now reads the hook JSON on stdin (`tool_input.file_path`). Without a path, or without python3, it lints as before. An edit inside a git submodule of the checkout is skipped the same way, as `lint --changed` did not cover it.
+- `scripts/lint-hook.sh` now reads the hook JSON on stdin (`tool_input.file_path`, or `notebook_path` for NotebookEdit). Without a path, or without python3, it lints as before. An edit inside a git submodule of the checkout is skipped the same way, as `lint --changed` did not cover it.
 
 ## [1.8.1] — 2026-12-02
 

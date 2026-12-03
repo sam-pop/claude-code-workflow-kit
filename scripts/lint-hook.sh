@@ -8,13 +8,15 @@
 # worktree's, and the worktree is agent-controlled, so nothing there is run. The path is only resolved
 # and each directory up to this checkout is checked for a .git entry. Without a file path (or without
 # python3) the hook lints this checkout, as before.
-# Usage: lint-hook.sh < hook JSON (tool_input.file_path); CLAUDE_PROJECT_DIR is the repo.
+# Usage: lint-hook.sh < hook JSON (tool_input.file_path, or notebook_path for NotebookEdit); CLAUDE_PROJECT_DIR is the repo.
 # Exit codes: 0 lint passed, is NOT CONFIGURED, was skipped, or the hook could not run; 2 lint failed.
 cd "${CLAUDE_PROJECT_DIR:-$(dirname "$0")/..}" || exit 0
+[[ -t 0 ]] && exec </dev/null # run by hand from a terminal: no hook JSON, lint as before
 where=$(python3 -I -c '
 import json, os, sys
 try:
-    fp = json.load(sys.stdin)["tool_input"]["file_path"]
+    ti = json.load(sys.stdin)["tool_input"]
+    fp = ti.get("file_path") or ti.get("notebook_path")
     if not isinstance(fp, str) or not fp:
         raise ValueError
     root = os.path.realpath(".")
