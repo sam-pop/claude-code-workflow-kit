@@ -216,3 +216,15 @@ PY2
   run scripts/check.sh doctor
   assert_output --partial "warn: 1 unmerged *.kit file(s)"
 }
+
+@test "a symlinked node_modules warns: in a worktree tests load another checkout's packages; a real directory does not (issue 26)" {
+  tailor
+  mkdir "$BATS_TEST_TMPDIR/shared_nm"
+  ln -s "$BATS_TEST_TMPDIR/shared_nm" node_modules
+  run scripts/check.sh doctor
+  assert_output --partial "warn: node_modules is a symlink"
+  rm node_modules
+  mkdir node_modules
+  run scripts/check.sh doctor
+  refute_output --partial "node_modules is a symlink"
+}
