@@ -10,7 +10,7 @@
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
   <a href="https://github.com/sam-pop/claude-code-workflow-kit/actions/workflows/check.yml"><img alt="check" src="https://github.com/sam-pop/claude-code-workflow-kit/actions/workflows/check.yml/badge.svg"></a>
-  <img alt="Version" src="https://img.shields.io/badge/version-1.8.1-informational">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.8.2-informational">
   <img alt="Claude Code" src="https://img.shields.io/badge/Claude%20Code-v2.1.292%2B-d97757">
   <img alt="Status" src="https://img.shields.io/badge/status-early-yellow">
 </p>
@@ -320,7 +320,7 @@ Everything verifies through one script, so agents, hooks and CI always check the
 | `check.sh test` | Unit and integration tests, with pass/skip counts |
 | `check.sh build` | Production build |
 | `check.sh security` | Secret scan (gitleaks), dependency audit, SAST (semgrep), tracked-secret-file check |
-| `check.sh doctor` | `CLAUDE.md` size, leftover placeholders, unconfigured checks, orphan or overdue open items, half-enabled extras; review stats with the metrics extra |
+| `check.sh doctor` | `CLAUDE.md` size, leftover placeholders, unconfigured checks, orphan or overdue open items, half-enabled extras, a symlinked `node_modules`; review stats with the metrics extra |
 | `check.sh all` | All of the above; non-zero on any failure |
 
 ## The agents
