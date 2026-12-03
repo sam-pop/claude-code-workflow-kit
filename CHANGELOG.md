@@ -2,6 +2,22 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). `scripts/install.sh` reads the version from the first `## [x.y]` heading below.
 
+## [1.8.1] — unreleased
+
+### Fixed
+
+- `scripts/capture-review.sh` saved every report in the lead's checkout, named after that checkout's HEAD, even when the reviewed work was in another git worktree. A reviewer or stuck-writer report whose first line ends `— branch <branch> — commit <sha>` now lands in `docs/reviews/` of the one worktree that has that branch checked out; a security or Codex report (`— commit <sha>`) lands in the one worktree whose HEAD is that commit. With no such worktree, or none named, it is saved in the lead's checkout as before. The file name carries the header's commit, and a report saved outside the lead's checkout is announced with one session message carrying its absolute path.
+- `scripts/capture-review.sh` left an empty report file and said nothing when the report held a character UTF-8 cannot encode (a lone surrogate escaped in the hook JSON); the report is now saved whole with that character written as `\ud800`.
+
+### Upgrade notes
+
+- The reviewer's heading is now `## Review: <change> — branch <branch> — commit <sha>` and the writer's `## STUCK: <change> — branch <branch> — commit <sha>`. A tailored `.claude/agents/reviewer.md` or `writer.md` comes with a `.kit` file: merge that heading line (and the sentence under it) or reports keep landing in the lead's checkout.
+- Only the tokens ending the first line are read, `— branch <branch> — commit <sha>` or `— commit <sha>`; a `## Review: <branch> (<sha>)` heading from a downstream template is not parsed and falls back to the lead's checkout, and `— branch` in the change text is ignored unless it ends the line; security and Codex reports are never routed by branch. Any branch name git allows is matched; `<sha>` is 4 to 64 hex digits.
+- Reports already saved in a lead's checkout stay where they are.
+- Routing to another worktree needs git 2.36 or later (`git worktree list --porcelain -z`); with an older git every report is saved in the lead's checkout, as before.
+- Another worktree is treated as untrusted (from the 1.8.1 security audit): the hook runs no git and no script there and only creates the report, without following symlinks; if `docs/reviews/` there is a symlink or cannot be made, the report is saved in the lead's checkout and the session is told. With the verify-review extra on, a report saved in another worktree gets `not run (other worktree)` and the session message says to check it by hand (running `scripts/verify-review.sh` inside that worktree runs the worktree's own code with your permissions, so do it only after checking its `scripts/` and `.git`); verify-review still runs automatically for reports saved in the lead's checkout, now with a 20 s timeout. PATH keeps only absolute entries.
+- With the work in another worktree, the lead's `docs/reviews/` stays empty by design: the report is in the worktree that has the branch, and the session message gives its path. Commit it with the branch before removing the worktree: `git worktree remove --force` deletes untracked reports, and a plain remove deletes git-ignored ones.
+
 ## [1.8] — 2026-11-13
 
 ### Changed

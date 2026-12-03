@@ -3,7 +3,7 @@
 An illustration of the format, not a real review. The change is made up: a CSV export added to a multi-tenant app. The `### Verification` block appears only with the verify-review extra. Back to the [README](../README.md#daily-use).
 
 ```markdown
-## Review: Add invoice CSV export
+## Review: Add invoice CSV export — branch <branch> — commit <sha>
 
 ### Summary
 Adds a per-tenant CSV export of invoices. Not merge-ready: one data-isolation

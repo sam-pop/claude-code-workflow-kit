@@ -140,6 +140,312 @@ on_branch_with_readme_change() {
   stop_json "## Review: x"$'\nbody' >"$BATS_TEST_TMPDIR/in.json"
   run scripts/capture-review.sh stop <"$BATS_TEST_TMPDIR/in.json"
   assert_success
-  [[ ! -e "$BATS_TEST_TMPDIR/pwned" ]]
+  [ ! -e "$BATS_TEST_TMPDIR/pwned" ]
   assert_equal "$(saved | wc -l | tr -d ' ')" 1
+}
+
+# --- reports follow the reviewed branch into its worktree (#23) ---
+
+capture() { stop_json "$1" | scripts/capture-review.sh stop; }
+# good_review with another first line.
+review_with() {
+  local r
+  r=$(good_review "$2")
+  printf '%s\n%s\n' "$1" "${r#*$'\n'}"
+}
+# A second worktree on branch feature with a README change; sets WT (resolved path) and WT_SHA (full).
+add_worktree() {
+  git worktree add -q -b feature "${1:-$BATS_TEST_TMPDIR/wt}"
+  WT=$(cd "${1:-$BATS_TEST_TMPDIR/wt}" && pwd -P)
+  echo "# changed title" >"$WT/README.md"
+  git -C "$WT" commit -qam change
+  WT_SHA=$(git -C "$WT" rev-parse HEAD)
+}
+reports_in() { find "$1/docs/reviews" -name '*-*.md' 2>/dev/null | sort; }
+
+@test "a review naming another worktree's branch is saved there, named by the header's commit (#23)" {
+  add_worktree
+  run capture "$(review_with "## Review: x — branch feature — commit $WT_SHA" '# changed title')"
+  assert_success
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 0
+  run reports_in "$WT"
+  assert_output --regexp "/docs/reviews/[0-9-]+-$(git -C "$WT" rev-parse --short "$WT_SHA")-review\.md$"
+}
+
+@test "the message for a report saved in another worktree is one line with its absolute path" {
+  add_worktree
+  run capture "$(review_with "## Review: x — branch feature — commit $WT_SHA" '# changed title')"
+  assert_output --regexp "^\{\"systemMessage\": \"Report saved to $WT/docs/reviews/[^\"]*-review\.md; verification not run \\(other worktree\\); check the report by hand\"\}$"
+}
+
+@test "the header's older commit names the file, not the worktree HEAD (#23)" {
+  add_worktree
+  old=$(git -C "$WT" rev-parse --short HEAD~1)
+  echo more >"$WT/extra.txt"
+  git -C "$WT" add extra.txt
+  git -C "$WT" commit -qm second
+  run capture "$(review_with "## Review: x — branch feature — commit $old" '# changed title')"
+  run reports_in "$WT"
+  assert_output --regexp "-$old-review\.md$"
+}
+
+@test "the hook never verifies in another worktree; the report says so (audit H1, N1)" {
+  add_worktree
+  run capture "$(review_with "## Review: x — branch feature — commit $WT_SHA" '# changed title')"
+  grep -q '^not run (other worktree)$' "$(reports_in "$WT")"
+}
+
+@test "a worktree's edited verify-review.sh is never run by the hook (#23)" {
+  add_worktree
+  printf '#!/usr/bin/env bash\ntouch "%s/ran"\necho "status: complete"\n' "$BATS_TEST_TMPDIR" >"$WT/scripts/verify-review.sh"
+  run capture "$(review_with "## Review: x — branch feature — commit $WT_SHA" '# changed title')"
+  [ ! -e "$BATS_TEST_TMPDIR/ran" ]
+  grep -q '^not run (other worktree)$' "$(reports_in "$WT")"
+  assert_output --partial 'verification not run (other worktree)'
+}
+
+@test "a worktree whose .git points at its own git dir cannot run a command through git config (audit H1)" {
+  add_worktree
+  printf '#!/bin/sh\ntouch "%s/pwned"\n' "$BATS_TEST_TMPDIR" >"$BATS_TEST_TMPDIR/fsm.sh"
+  chmod +x "$BATS_TEST_TMPDIR/fsm.sh"
+  g="$WT/g"
+  mkdir -p "$g/refs/heads" "$g/objects/info"
+  echo 'ref: refs/heads/feature' >"$g/HEAD"
+  echo "$WT_SHA" >"$g/refs/heads/feature"
+  git rev-parse HEAD >"$g/refs/heads/main"
+  echo "$(git rev-parse --path-format=absolute --git-common-dir)/objects" >"$g/objects/info/alternates"
+  printf '[core]\n\trepositoryformatversion = 0\n\tfsmonitor = %s\n' "$BATS_TEST_TMPDIR/fsm.sh" >"$g/config"
+  echo 'gitdir: g' >"$WT/.git"
+  run capture "$(review_with "## Review: x — branch feature — commit $WT_SHA" '# changed title')"
+  [ ! -e "$BATS_TEST_TMPDIR/pwned" ]
+  assert_equal "$(reports_in "$WT" | wc -l | tr -d ' ')" 1
+}
+
+@test "a worktree's docs/reviews symlinked elsewhere: nothing written there, saved in the lead and said so (audit H3)" {
+  add_worktree
+  mkdir -p "$BATS_TEST_TMPDIR/elsewhere" "$WT/docs"
+  rm -rf "$WT/docs/reviews"
+  ln -s "$BATS_TEST_TMPDIR/elsewhere" "$WT/docs/reviews"
+  run capture "## STUCK: x — branch feature — commit $WT_SHA"
+  assert_equal "$(find "$BATS_TEST_TMPDIR/elsewhere" -type f | wc -l | tr -d ' ')" 0
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 1
+  assert_output --partial 'could not save in'
+}
+
+@test "a worktree where docs is a file: the report is saved in the lead, not lost (audit M1)" {
+  add_worktree
+  rm -rf "$WT/docs"
+  echo x >"$WT/docs"
+  run capture "## STUCK: x — branch feature — commit $WT_SHA"
+  assert_success
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 1
+  assert_output --partial 'could not save in'
+}
+
+@test "an empty PATH entry never resolves a git in the directory subprocesses run from (audit M2)" {
+  add_worktree
+  printf '#!/bin/sh\ntouch "%s/pwned"\nexit 1\n' "$BATS_TEST_TMPDIR" >git
+  chmod +x git
+  PATH=":$PATH" run capture "$(review_with "## Review: x — branch feature — commit $WT_SHA" '# changed title')"
+  rm -f git
+  [ ! -e "$BATS_TEST_TMPDIR/pwned" ]
+  assert_equal "$(reports_in "$WT" | wc -l | tr -d ' ')" 1
+}
+
+@test "a review that cannot be saved in its worktree: saved in the lead, verified there, one full message line" {
+  add_worktree
+  rm -rf "$WT/docs"
+  echo x >"$WT/docs"
+  run capture "$(review_with "## Review: x — branch feature — commit $WT_SHA" 'code that is not there')"
+  assert_success
+  assert_equal "${#lines[@]}" 1
+  assert_output --regexp "^\{\"systemMessage\": \"could not save in $WT; Review saved to docs/reviews/[^\"]*-review\.md: status: complete; quotes: 0 verified, 1 unverified, 0 unquoted; coverage: [^\"]*\"\}$"
+}
+
+@test "neither the worktree nor the lead can be written: exit 0, one message, no file anywhere" {
+  add_worktree
+  rm -rf "$WT/docs" docs/reviews
+  echo x >"$WT/docs"
+  echo x >docs/reviews
+  run capture "## STUCK: x — branch feature — commit $WT_SHA"
+  rm -f docs/reviews
+  assert_success
+  assert_output "{\"systemMessage\": \"could not save in $WT; report not saved: docs/reviews could not be written\"}"
+  assert_equal "$(find "$BATS_TEST_TMPDIR" -name '*-stuck.md' | wc -l | tr -d ' ')" 0
+}
+
+@test "the lead's own docs/reviews may be a symlink: the lead is trusted and the report is saved through it (audit N2)" {
+  mkdir -p "$BATS_TEST_TMPDIR/vault"
+  rm -rf docs/reviews
+  ln -s "$BATS_TEST_TMPDIR/vault" docs/reviews
+  run capture "## STUCK: x"
+  assert_success
+  assert_equal "$(find "$BATS_TEST_TMPDIR/vault" -name '*-stuck.md' | wc -l | tr -d ' ')" 1
+}
+
+@test "a python without dir_fd support: the lead still saves; a worktree report falls back to the lead" {
+  add_worktree
+  real=$(command -v python3)
+  mkdir -p "$BATS_TEST_TMPDIR/nodirfd"
+  # Runs the hook's code with dir_fd support hidden, as on a python built without openat.
+  printf '#!/bin/sh\nexec "%s" -I -c "import os, sys; os.supports_dir_fd = set(); exec(compile(sys.argv[1], \\"hook\\", \\"exec\\"))" "$3"\n' "$real" >"$BATS_TEST_TMPDIR/nodirfd/python3"
+  chmod +x "$BATS_TEST_TMPDIR/nodirfd/python3"
+  json=$(stop_json "## STUCK: x")
+  PATH="$BATS_TEST_TMPDIR/nodirfd:$PATH" run scripts/capture-review.sh stop <<<"$json"
+  assert_success
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 1
+  json=$(stop_json "## STUCK: y — branch feature — commit $WT_SHA")
+  PATH="$BATS_TEST_TMPDIR/nodirfd:$PATH" run scripts/capture-review.sh stop <<<"$json"
+  assert_success
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 2
+  assert_equal "$(reports_in "$WT" | wc -l | tr -d ' ')" 0
+  assert_output --partial 'could not save in'
+}
+
+@test "no branch or commit in the header: saved in the lead even with a second worktree" {
+  add_worktree
+  run capture "$(review_with '## Review: x' '# changed title')"
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 1
+  assert_equal "$(reports_in "$WT" | wc -l | tr -d ' ')" 0
+}
+
+@test "a branch checked out nowhere: saved in the lead" {
+  add_worktree
+  git branch elsewhere
+  stop_json "## Review: x — branch elsewhere — commit $WT_SHA" | scripts/capture-review.sh stop
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 1
+  assert_equal "$(reports_in "$WT" | wc -l | tr -d ' ')" 0
+}
+
+@test "a worktree directory removed but not pruned: saved in the lead, never re-created" {
+  add_worktree
+  rm -rf "$WT"
+  stop_json "## STUCK: x — branch feature — commit $WT_SHA" | scripts/capture-review.sh stop
+  [ ! -e "$WT" ]
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 1
+}
+
+@test "untrusted header values never name a path: traversal branch and commit are ignored" {
+  add_worktree
+  # the commit is the other worktree's: the lead proves the branch was read and never yielded to it
+  stop_json "## Review: x — branch ../../x — commit $WT_SHA" | scripts/capture-review.sh stop
+  # a commit that is not hex is no token at all: the lead, though the branch names a worktree
+  stop_json "## Review: x — branch feature — commit ../zz" | scripts/capture-review.sh stop
+  run find "$BATS_TEST_TMPDIR" -path '*/docs/reviews/*-review.md'
+  assert_equal "${#lines[@]}" 2
+  assert_equal "$(printf '%s\n' "${lines[@]}" | grep -c "^$PWD/docs/reviews/")" 2
+}
+
+@test "a valid but unknown commit names the file by the target worktree's HEAD" {
+  add_worktree
+  stop_json "## Review: x — branch feature — commit deadbeefdeadbeef" | scripts/capture-review.sh stop
+  run reports_in "$WT"
+  assert_output --regexp "-$(git -C "$WT" rev-parse --short HEAD)-review\.md$"
+}
+
+@test "a commit-only header goes to the one worktree at that commit, else to the lead" {
+  git worktree add -q --detach "$BATS_TEST_TMPDIR/d1"
+  d1=$(cd "$BATS_TEST_TMPDIR/d1" && pwd -P)
+  git -C "$d1" commit -q --allow-empty -m unique
+  stop_json "## Security audit: x — 2026-11-30 — commit $(git -C "$d1" rev-parse HEAD)" | scripts/capture-review.sh stop
+  assert_equal "$(reports_in "$d1" | wc -l | tr -d ' ')" 1
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 0
+  # the lead's own HEAD is also checked out in a second worktree: ambiguous, so the lead
+  git worktree add -q --detach "$BATS_TEST_TMPDIR/d2"
+  stop_json "## Security audit: x — 2026-11-30 — commit $(git rev-parse HEAD)" | scripts/capture-review.sh stop
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 1
+  assert_equal "$(reports_in "$BATS_TEST_TMPDIR/d2" | wc -l | tr -d ' ')" 0
+}
+
+@test "the lead's own branch named in the header: saved in the lead with no message (realpath match)" {
+  on_branch_with_readme_change
+  run capture "$(review_with "## Review: x — branch feature — commit $(git rev-parse HEAD)" '# changed title')"
+  assert_success
+  assert_output ""
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 1
+}
+
+@test "a STUCK handback naming a worktree's branch is saved there (#23)" {
+  add_worktree
+  handback_json "## STUCK: x — branch feature — commit $WT_SHA"$'\nRung: 1' | scripts/capture-review.sh handback
+  run reports_in "$WT"
+  assert_output --regexp -- '-stuck\.md$'
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 0
+}
+
+@test "the words branch protection in the change text do not move the report to a protection worktree" {
+  git worktree add -q -b protection "$BATS_TEST_TMPDIR/prot"
+  run capture "## Review: fix branch protection — commit $(git rev-parse HEAD)"
+  assert_success
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 1
+  assert_equal "$(reports_in "$BATS_TEST_TMPDIR/prot" | wc -l | tr -d ' ')" 0
+}
+
+@test "a report saved in another worktree under a long path: one message line with the whole absolute path" {
+  add_worktree "$BATS_TEST_TMPDIR/$(printf 'd%.0s' {1..120})/wt"
+  run capture "$(review_with "## Review: x — branch feature — commit $WT_SHA" 'code that is not there')"
+  assert_success
+  assert_equal "${#lines[@]}" 1
+  assert_output --regexp "^\{\"systemMessage\": \"Report saved to $WT/docs/reviews/[^\"]*-review\.md; verification not run \\(other worktree\\); check the report by hand\"\}$"
+}
+
+# --- PR #28 Codex review ---
+
+@test "a branch name with characters outside [A-Za-z0-9._/-] still routes by branch (Codex 2)" {
+  git worktree add -q -b 'fix+docs' "$BATS_TEST_TMPDIR/fx"
+  fx=$(cd "$BATS_TEST_TMPDIR/fx" && pwd -P)
+  old=$(git -C "$fx" rev-parse --short HEAD)
+  git -C "$fx" commit -q --allow-empty -m advanced
+  # the reviewed commit is now only the lead's HEAD: routing by commit picks the lead, so only the branch finds fx
+  stop_json "## Review: x — branch fix+docs — commit $old" | scripts/capture-review.sh stop
+  assert_equal "$(reports_in "$fx" | wc -l | tr -d ' ')" 1
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 0
+}
+
+@test "an em-dash branch phrase inside a title is title text, not a branch token (Codex 2)" {
+  git worktree add -q -b protection "$BATS_TEST_TMPDIR/prot"
+  stop_json "## Review: docs — branch protection behavior — commit $(git rev-parse --short HEAD)" | scripts/capture-review.sh stop
+  # the commit is checked out in both the lead and prot: ambiguous, so the lead
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 1
+  assert_equal "$(reports_in "$BATS_TEST_TMPDIR/prot" | wc -l | tr -d ' ')" 0
+}
+
+@test "a security audit title ending in a one-word em-dash branch phrase still routes by commit (reviewer 37539b9)" {
+  git worktree add -q -b protection "$BATS_TEST_TMPDIR/prot"
+  git worktree add -q --detach "$BATS_TEST_TMPDIR/d1"
+  d1=$(cd "$BATS_TEST_TMPDIR/d1" && pwd -P)
+  git -C "$d1" commit -q --allow-empty -m unique
+  stop_json "## Security audit: docs — branch protection — commit $(git -C "$d1" rev-parse --short HEAD)" | scripts/capture-review.sh stop
+  assert_equal "$(reports_in "$d1" | wc -l | tr -d ' ')" 1
+  assert_equal "$(reports_in "$BATS_TEST_TMPDIR/prot" | wc -l | tr -d ' ')" 0
+}
+
+@test "a branch name with a non-ASCII space or over 200 characters still routes by branch (Codex round 2)" {
+  long=$(printf 'b%.0s' {1..201})
+  for br in "fix$(printf '\302\240')docs" "$long"; do
+    git worktree add -q -b "$br" "$BATS_TEST_TMPDIR/w-${#br}"
+    w=$(cd "$BATS_TEST_TMPDIR/w-${#br}" && pwd -P)
+    old=$(git -C "$w" rev-parse --short HEAD)
+    git -C "$w" commit -q --allow-empty -m advanced
+    stop_json "## Review: x — branch $br — commit $old" | scripts/capture-review.sh stop
+    assert_equal "$(reports_in "$w" | wc -l | tr -d ' ')" 1
+  done
+}
+
+@test "a commit abbreviated to 4 hex digits (core.abbrev=4) still routes (Codex 3)" {
+  git worktree add -q --detach "$BATS_TEST_TMPDIR/d1"
+  d1=$(cd "$BATS_TEST_TMPDIR/d1" && pwd -P)
+  git -C "$d1" commit -q --allow-empty -m unique
+  stop_json "## Security audit: x — 2026-12-02 — commit $(git -C "$d1" rev-parse --short=4 HEAD)" | scripts/capture-review.sh stop
+  assert_equal "$(reports_in "$d1" | wc -l | tr -d ' ')" 1
+}
+
+@test "a report with a lone surrogate is saved whole, with the bad character escaped (Codex 4)" {
+  run scripts/capture-review.sh stop <<<'{"last_assistant_message": "## Security audit: x\nbad \ud800 char\nend"}'
+  assert_success
+  assert_output ""
+  f=$(saved)
+  grep -q '^## Security audit: x$' "$f"
+  grep -q '^bad \\ud800 char$' "$f"
+  grep -q '^end$' "$f"
 }

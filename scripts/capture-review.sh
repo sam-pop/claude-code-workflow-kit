@@ -11,8 +11,26 @@
 # then checked by it, and its `### Verification`
 # block is appended to the saved file; when it finds issues (an incomplete report, a quote not in
 # the code, a changed file not in ### Coverage) the hook prints a systemMessage with its summary
-# (counts only: file names stay in the report). When verify-review times out (25 s) or fails, the
+# (counts only: file names stay in the report). When verify-review times out (20 s) or fails, the
 # block says "not run (timeout|error)" and the hook says so too.
+# Where it goes: docs/reviews/ of the worktree that has the reviewed branch checked out. The first line may
+# end `— branch <branch> — commit <sha>` (a reviewer, a stuck writer) or `— commit <sha>` (security,
+# codex). A branch checked out in exactly one live worktree names that worktree; otherwise, with no
+# branch, the one worktree whose HEAD is that commit; otherwise the lead's checkout (CLAUDE_PROJECT_DIR),
+# as with no such token. A branch rule never yields to the commit. Header values are untrusted: a branch
+# is only compared with `git worktree list`, a commit must be hex and resolve in git, and the directory
+# comes only from git's output. A worktree whose directory is gone is skipped, never re-created.
+# <sha> in the file name is the header's commit when git resolves it, else the HEAD of the worktree
+# chosen. Another worktree is untrusted (an agent writes there, and this hook runs outside agent
+# permissions): the hook runs no git, script or PATH lookup there, only creates the report through
+# directory descriptors that follow no symlink. If docs/reviews cannot be made or opened there, the
+# report is saved in the lead and the message says "could not save in <worktree>". verify-review runs
+# only in the lead's checkout (trusted as it is, directory symlinks included); a report saved in another
+# worktree gets "not run (other worktree)", and the message says to check the report by hand.
+# PATH keeps only absolute entries. Needs git 2.36 (worktree list -z), else every report goes to the lead.
+# When the report is not in the lead's checkout, the hook prints one systemMessage with its absolute path
+# (printable ASCII only, other characters shown as ?, at most 300 characters). Only the tokens ending
+# the first line are read; <sha> is 4 to 64 hex digits.
 # Files: docs/reviews/<date>-<time>-<sha>-<kind>.md; a second report in the same second gets -2, -3, …
 # before the kind, and an existing file is never overwritten.
 # Usage: capture-review.sh <stop|handback> with the hook JSON on stdin; CLAUDE_PROJECT_DIR is the repo.
@@ -42,42 +60,135 @@ elif t.startswith("## STUCK:"):
     kind = "stuck"
 else:
     sys.exit(0)
-sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip() or "nogit"
-os.makedirs("docs/reviews", exist_ok=True)
-stem = "docs/reviews/%s-%s" % (datetime.datetime.now().strftime("%Y-%m-%d-%H%M%S"), sha)
-for n in range(1, 100):
-    path = "%s%s-%s.md" % (stem, "" if n == 1 else "-%d" % n, kind)
+lead = os.path.realpath(".")
+# Subprocesses run only in the lead; PATH still keeps only absolute entries, so none is ever resolved
+# against a working directory.
+os.environ["PATH"] = os.pathsep.join(d for d in os.environ.get("PATH", "").split(os.pathsep) if os.path.isabs(d))
+first = t.split("\n", 1)[0]
+# Only the suffix ending the line counts: title text supplies a token only when it ends the line, and a
+# branch only in a review or STUCK report (the security and Codex headers never carry one). The branch is
+# only compared with the worktree list, never passed to git or a path, so any name git allows is accepted.
+m = kind in ("review", "stuck") and \
+    re.search(r"\u2014[ \t]*branch[ \t]+([^ \t\r\n]+)[ \t]+\u2014[ \t]*commit[ \t]+([0-9a-fA-F]{4,64})\s*$", first) or \
+    re.search(r"()\u2014\s*commit\s+([0-9a-fA-F]{4,64})\s*$", first)
+b, c = m.groups() if m else ("", "")
+def git(*a):
     try:
-        with open(path, "x", encoding="utf-8") as f:
-            f.write(t.rstrip() + "\n")
-        break
-    except FileExistsError:
+        r = subprocess.run(["git"] + list(a), capture_output=True, text=True, timeout=2)
+        return r.stdout.strip() if r.returncode == 0 else ""
+    except Exception:
+        return ""
+full = git("rev-parse", "--verify", "--quiet", c + "^{commit}") if c else ""
+wts, cur = [], {}
+for field in git("worktree", "list", "--porcelain", "-z").split("\0") + [""]:
+    if field:
+        k, _, v = field.partition(" ")
+        cur[k] = v
         continue
+    if cur.get("worktree") and "prunable" not in cur and os.path.isdir(cur["worktree"]):
+        wts.append(cur)
+    cur = {}
+if b:
+    hit = [w for w in wts if w.get("branch") == "refs/heads/" + b]
 else:
-    sys.exit(0)
+    hit = [w for w in wts if full and w.get("HEAD") == full]
+target = os.path.realpath(hit[0]["worktree"]) if len(hit) == 1 else lead
+# Another worktree is untrusted (an agent writes there; this hook runs outside agent permissions): no git,
+# script or path lookup ever runs there. Its HEAD comes from the lead repository, and the report is only
+# written, through directory descriptors that follow no symlink. The lead checkout is trusted as it is.
+head = hit[0].get("HEAD", "") if target != lead else "HEAD"
+sha = (git("rev-parse", "--short", full) if full else "") or \
+    (git("rev-parse", "--short", head) if re.fullmatch(r"[0-9a-f]{40,64}|HEAD", head) else "")
+if not re.fullmatch(r"[0-9a-f]{4,64}", sha):
+    sha = "nogit"
+def save(root, follow):  # returns (fd, "docs/reviews/<name>") for a new file, or (None, None)
+    # follow: the lead, trusted as it is, by path as before. Otherwise only through directory fds that
+    # follow no symlink; a python without dir_fd support raises, and the caller falls back to the lead.
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    stem = "%s-%s" % (datetime.datetime.now().strftime("%Y-%m-%d-%H%M%S"), sha)
+    names = ["%s%s-%s.md" % (stem, "" if n == 1 else "-%d" % n, kind) for n in range(1, 100)]
+    if follow:
+        os.makedirs(os.path.join(root, "docs", "reviews"), exist_ok=True)
+        for name in names:
+            try:
+                return os.open(os.path.join(root, "docs", "reviews", name), flags, 0o666), "docs/reviews/" + name
+            except FileExistsError:
+                continue
+        return None, None
+    if not (os.open in os.supports_dir_fd and os.mkdir in os.supports_dir_fd and hasattr(os, "O_DIRECTORY")):
+        raise OSError("no dir_fd support")
+    fds = [os.open(root, os.O_RDONLY | os.O_DIRECTORY)]
+    try:
+        for part in ("docs", "reviews"):
+            try:
+                os.mkdir(part, dir_fd=fds[-1])
+            except FileExistsError:
+                pass
+            fds.append(os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fds[-1]))
+        for name in names:
+            try:
+                return os.open(name, flags, 0o666, dir_fd=fds[-1]), "docs/reviews/" + name
+            except FileExistsError:
+                continue
+        return None, None
+    finally:
+        for d in fds:
+            os.close(d)
 
 def safe(line):  # printable ASCII only: the message reaches the session with more authority than a file
     return re.sub(r"[^ -~]", "?", line)[:300]
 
+# Encoded before any file exists: a lone surrogate in the JSON is written as a visible escape.
+data = (t.rstrip() + "\n").encode("utf-8", "backslashreplace")
+note = ""
+out = None
+if target != lead:
+    try:
+        out, path = save(target, False)
+    except Exception:
+        out = None
+    if out is None:
+        note = "could not save in %s; " % safe(target)
+        target = lead
+if out is None:
+    try:
+        out, path = save(lead, True)
+    except Exception:
+        out = None
+    if out is None:
+        print(json.dumps({"systemMessage": "%sreport not saved: docs/reviews could not be written" % note}))
+        sys.exit(0)
+os.write(out, data)
+shown = path if target == lead else safe(os.path.join(target, path))
+msg = "" if target == lead and not note else "%sReport saved to %s" % (note, shown)
 if kind in ("review", "codex") and os.path.isfile("scripts/verify-review.sh"):
     why = None
-    try:
-        r = subprocess.run(["bash", "scripts/verify-review.sh", path], capture_output=True, text=True,
-                           errors="replace", timeout=25)
-        if r.returncode not in (0, 1) or not r.stdout.strip():
+    if target != lead:
+        why = "other worktree"
+    else:
+        try:
+            r = subprocess.run(["bash", "scripts/verify-review.sh", path], capture_output=True, text=True,
+                               errors="replace", timeout=20)
+            if r.returncode not in (0, 1) or not r.stdout.strip():
+                why = "error"
+        except subprocess.TimeoutExpired:
+            why = "timeout"
+        except Exception:
             why = "error"
-    except subprocess.TimeoutExpired:
-        why = "timeout"
-    except Exception:
-        why = "error"
     if why:
-        open(path, "a", encoding="utf-8").write("\n### Verification\n\nnot run (%s)\n" % why)
-        print(json.dumps({"systemMessage": "Review saved to %s: verification not run (%s); check the report by hand" % (path, why)}))
-        sys.exit(0)
-    open(path, "a", encoding="utf-8").write(r.stdout.rstrip() + "\n")
-    if r.returncode == 1:
-        keep = [l for l in r.stdout.split("\n") if l.startswith(("status:", "quotes:", "coverage:"))]
-        keep = [safe(re.sub(r"(not in ### Coverage): .*", r"\1 (named in the report)", l)) for l in keep]
-        print(json.dumps({"systemMessage": "Review saved to %s: %s" % (path, "; ".join(keep))}))
+        os.write(out, ("\n### Verification\n\nnot run (%s)\n" % why).encode("utf-8"))
+        if why == "other worktree":
+            msg += "; verification not run (other worktree); check the report by hand"
+        else:
+            msg = "%sReview saved to %s: verification not run (%s); check the report by hand" % (note, shown, why)
+    else:
+        os.write(out, (r.stdout.rstrip() + "\n").encode("utf-8"))
+        if r.returncode == 1:
+            keep = [l for l in r.stdout.split("\n") if l.startswith(("status:", "quotes:", "coverage:"))]
+            keep = [safe(re.sub(r"(not in ### Coverage): .*", r"\1 (named in the report)", l)) for l in keep]
+            msg = "%sReview saved to %s: %s" % (note, shown, "; ".join(keep))
+os.close(out)
+if msg:
+    print(json.dumps({"systemMessage": msg}))
 '
 exit 0

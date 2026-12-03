@@ -129,7 +129,7 @@ Stop means the briefs go to the planner and the owner is told. Name the rung and
 
 ### verify-review
 
-`scripts/extras.sh on verify-review` makes `scripts/capture-review.sh` append a `### Verification` block to each saved review and Codex report, and show a one-line message when something is off. The reviewer writes a quote under every finding and a `### Coverage` section; `scripts/verify-review.sh` checks that each quote is in the file it cites and that every changed file is named as read. Read the block before the findings: an `unverified` quote means the reviewer may be describing code that is not there; files listed after `not in ### Coverage` were changed but not read; `status: incomplete` names the missing sections. Pass all three on to the owner with the findings.
+`scripts/extras.sh on verify-review` makes `scripts/capture-review.sh` append a `### Verification` block to each review and Codex report saved in the session's checkout, and show a one-line message when something is off. A report saved in another worktree gets `not run (other worktree)`, because the hook runs nothing inside a worktree an agent writes: check the report by hand; running `scripts/verify-review.sh` inside that worktree runs the worktree's own code with your permissions, so do it only after checking its `scripts/` and `.git`. The reviewer writes a quote under every finding and a `### Coverage` section; `scripts/verify-review.sh` checks that each quote is in the file it cites and that every changed file is named as read. Read the block before the findings: an `unverified` quote means the reviewer may be describing code that is not there; files listed after `not in ### Coverage` were changed but not read; `status: incomplete` names the missing sections. Pass all three on to the owner with the findings.
 
 ### metrics
 
@@ -147,7 +147,7 @@ Stop means the briefs go to the planner and the owner is told. Name the rung and
 
 - Cost per merged change above baseline after 60 days on the first repo → stop rolling out; shrink the kit (drop the planner, then the writer) before trying again.
 - Agreement rate under 40% for two months → drop the reviewer to a lint-only gate and rework the two lists.
-- Review log empty for 30 days **while reviews ran** (check that `docs/reviews/` gets new files; if it doesn't, the hook is broken, not the loop) → drop the loop and keep the rest.
+- Review log empty for 30 days **while reviews ran** (check that `docs/reviews/` gets new files in the worktrees where the reviews ran: the lead's stays empty when the work is in another worktree, and `review-stats.sh` counts only its own checkout's; if no worktree's folder gets them, the hook is broken, not the loop) → drop the loop and keep the rest.
 
 Compare medians, not means: a single-owner repo produces tens of tasks a month. Subscription quota weighting per model is unpublished, so measure spend with `/usage` and the served model with `/tasks`.
 
