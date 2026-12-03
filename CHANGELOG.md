@@ -2,6 +2,20 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). `scripts/install.sh` reads the version from the first `## [x.y]` heading below.
 
+## [1.8.2] — unreleased
+
+### Added
+
+- `scripts/check.sh doctor` warns when `node_modules` is a symlink: in a git worktree, tests then load packages from the checkout it points to and can pass on code the branch does not have.
+
+### Fixed
+
+- `scripts/lint-hook.sh` linted the lead's checkout after an edit in another git worktree, so the writer never saw its own lint errors and could be blocked (exit 2) by the lead's unrelated ones. An edit to a file in another worktree, beside the checkout or nested in it (`.claude/worktrees/<name>`), is now not linted by the hook; the writer's own `scripts/check.sh` run covers it. Nothing in the other worktree is run: the hook only resolves the edited path and looks for a `.git` entry in each directory up to the checkout.
+
+### Upgrade notes
+
+- `scripts/lint-hook.sh` now reads the hook JSON on stdin (`tool_input.file_path`, or `notebook_path` for NotebookEdit). Without a path, or without python3, it lints as before. An edit inside a git submodule of the checkout is skipped the same way, as `lint --changed` did not cover it.
+
 ## [1.8.1] — 2026-12-02
 
 ### Fixed

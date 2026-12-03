@@ -18,7 +18,7 @@ Status: ADOPTED. This is the one file the planner, writer and reviewer cite. Eve
 ## Errors
 
 - Each script's header states its usage and exit codes; `scripts/check.sh` exits 2 for NOT CONFIGURED, 1 for a failing check.
-- Hook scripts that only observe (`capture-review.sh`) always exit 0 and stay silent on their own errors: a hook bug never blocks the user's work. One exception: when `capture-review.sh` can write the report neither in the named worktree nor in the lead's checkout, it prints one systemMessage, because a silently lost review report is worse than the noise. `lint-hook.sh` exits 2 only to hand a lint failure to Claude.
+- Hook scripts that only observe (`capture-review.sh`) always exit 0 and stay silent on their own errors: a hook bug never blocks the user's work. One exception: when `capture-review.sh` can write the report neither in the named worktree nor in the lead's checkout, it prints one systemMessage, because a silently lost review report is worse than the noise. `lint-hook.sh` exits 2 only to hand a lint failure to Claude, and lints only edits in the lead's own checkout (#27).
 - A failing command whose output a script uses is checked (`|| { echo "...: git diff failed" >&2; exit 1; }`); a script never continues on a partial result.
 
 ## Data

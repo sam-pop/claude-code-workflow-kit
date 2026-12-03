@@ -216,7 +216,7 @@ root_check_repo() {
   run "$R/scripts/check.sh" lint --changed
   assert_failure 1
   assert_output --partial "MD012"
-  run env CLAUDE_PROJECT_DIR="$R" "$R/scripts/lint-hook.sh"
+  run env CLAUDE_PROJECT_DIR="$R" "$R/scripts/lint-hook.sh" </dev/null
   assert_failure 2
   assert_output --partial "MD012"
   [[ ! -e "$BATS_TEST_TMPDIR/ran-cli2-cjs" ]]
@@ -378,4 +378,49 @@ lint_tree_repo() {
   GIT_CEILING_DIRECTORIES="$BATS_TEST_TMPDIR" run "$BATS_TEST_TMPDIR/nogit/scripts/check.sh" build
   assert_failure 1
   assert_output --partial "git ls-files failed"
+}
+
+# --- issue 27: an edit in another git worktree is not linted against the lead's checkout ---
+# A tailored lint that fails on any change in the lead's checkout, plus a hook payload naming one file.
+failing_lint() {
+  sed -i.bak 's/not_configured "lint --changed"/echo "bad file: README.md" >\&2; return 1/' scripts/check.sh
+  rm -f scripts/check.sh.bak
+  echo change >>README.md
+}
+edit_hook() { printf '{"tool_name":"Edit","tool_input":{"file_path":"%s"}}' "$1" | scripts/lint-hook.sh; }
+
+@test "lint hook: an edit in a sibling worktree neither lints nor blocks on the lead's changes (issue 27)" {
+  failing_lint
+  git worktree add -q "$BATS_TEST_TMPDIR/wt" -b wt
+  echo x >>"$BATS_TEST_TMPDIR/wt/README.md"
+  run edit_hook "$BATS_TEST_TMPDIR/wt/README.md"
+  assert_success
+  assert_output ""
+}
+
+@test "lint hook: a NotebookEdit (notebook_path) in a sibling worktree neither lints nor blocks (issue 27, reviewer)" {
+  failing_lint
+  git worktree add -q "$BATS_TEST_TMPDIR/wt" -b wt
+  run bash -c "printf '{\"tool_name\":\"NotebookEdit\",\"tool_input\":{\"notebook_path\":\"%s\"}}' '$BATS_TEST_TMPDIR/wt/n.ipynb' | scripts/lint-hook.sh"
+  assert_success
+  assert_output ""
+}
+
+@test "lint hook: an edit in a worktree nested in the lead's checkout neither lints nor blocks (issue 27)" {
+  failing_lint
+  git worktree add -q .claude/worktrees/nested -b nested
+  echo x >>.claude/worktrees/nested/README.md
+  run edit_hook "$PWD/.claude/worktrees/nested/README.md"
+  assert_success
+  assert_output ""
+}
+
+@test "lint hook: an edit in the lead's checkout, by absolute or relative path, still lints and blocks (issue 27)" {
+  failing_lint
+  mkdir -p docs/sub
+  run edit_hook "$PWD/docs/sub/new.md"
+  assert_failure 2
+  assert_output --partial "bad file: README.md"
+  run edit_hook "README.md"
+  assert_failure 2
 }

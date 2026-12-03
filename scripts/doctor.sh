@@ -110,6 +110,8 @@ fi
 kits=$(git ls-files -co --exclude-standard '*.kit' '*.kit-base' 2>/dev/null | wc -l | tr -d ' ')
 [[ "$kits" != 0 ]] && warn "$kits unmerged *.kit file(s) (*.kit or *.kit-base): merge each .kit into its original, then delete both"
 [[ -f .claude/kit-upgrade.md ]] && warn "upgrade merge not finished: .claude/kit-upgrade.md is still present (open Claude Code and say: Read .claude/kit-upgrade.md)"
+# A node_modules symlinked to another checkout (a common worktree shortcut) runs that checkout's packages.
+[[ -L node_modules ]] && warn "node_modules is a symlink: in a git worktree, tests load packages from the checkout it points to and can pass on code this branch does not have; run the install here instead"
 
 # 6. Review log stats, for the monthly pass: only with the metrics extra on.
 [[ -f scripts/review-stats.sh ]] && bash scripts/review-stats.sh

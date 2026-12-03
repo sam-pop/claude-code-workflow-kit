@@ -101,7 +101,7 @@ Then open Claude Code in the repo and say: **Read .claude/kit-upgrade.md**. That
 
 ## Monthly, ten minutes
 
-- `scripts/check.sh doctor`: fails on a bloated `CLAUDE.md`, leftover kit placeholders, unconfigured checks, orphan O-ids, or more than 15 open items; warns on overdue items; with the metrics extra on, prints the agreement rate and recurring dismissals.
+- `scripts/check.sh doctor`: fails on a bloated `CLAUDE.md`, leftover kit placeholders, unconfigured checks, orphan O-ids, or more than 15 open items; warns on overdue items and a symlinked `node_modules`; with the metrics extra on, prints the agreement rate and recurring dismissals.
 - A finding recurring 3+ times becomes a lint rule, and its conventions row becomes **mechanical**. A dismissal recurring 2+ times goes into the reviewer's false-positives list.
 - With metrics on, note once a month: cost per merged change, agreement rate, escaped defects (flagged / silent / outside scope), verification honesty.
 - `scripts/install.sh --upgrade --dry-run /path/to/repo` from the kit to see what changed in the kit; push your improvements back to the kit.

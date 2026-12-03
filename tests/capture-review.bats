@@ -449,3 +449,74 @@ reports_in() { find "$1/docs/reviews" -name '*-*.md' 2>/dev/null | sort; }
   grep -q '^bad \\ud800 char$' "$f"
   grep -q '^end$' "$f"
 }
+
+# --- issue 29: each test fails against a hook with the guard it names removed ---
+
+@test "a prunable worktree whose directory still exists is skipped: the prunable guard alone (issue 29)" {
+  add_worktree
+  rm "$WT/.git" # git now reports it prunable (gitdir points to a non-existent location); the directory stays
+  git worktree list --porcelain | grep -q '^prunable'
+  run capture "## STUCK: x — branch feature — commit $WT_SHA"
+  assert_success
+  assert_output ""
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 1
+  assert_equal "$(reports_in "$WT" | wc -l | tr -d ' ')" 0
+}
+
+@test "a locked worktree whose directory is gone is skipped: the directory guard alone (issue 29)" {
+  add_worktree
+  git worktree lock "$WT"
+  rm -rf "$WT"
+  run bash -c 'git worktree list --porcelain | grep -c "^prunable"'
+  assert_output 0
+  run capture "## STUCK: x — branch feature — commit $WT_SHA"
+  assert_success
+  assert_output ""
+  [ ! -e "$WT" ]
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 1
+}
+
+@test "a worktree path with a newline still routes: the list is read NUL-separated, not by line (issue 29)" {
+  add_worktree "$BATS_TEST_TMPDIR/n"$'\n'"l"
+  run capture "## STUCK: x — branch feature — commit $WT_SHA"
+  assert_success
+  # counted per file, since the path itself holds a newline
+  assert_equal "$(find "$WT/docs/reviews" -name '*-stuck.md' -exec printf x \; | wc -c | tr -d ' ')" 1
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 0
+}
+
+@test "a path over 300 characters: the message shows its first 300 characters only (issue 29)" {
+  add_worktree "$BATS_TEST_TMPDIR/$(printf 'd%.0s' {1..200})/$(printf 'e%.0s' {1..150})/wt"
+  run capture "## STUCK: x — branch feature — commit $WT_SHA"
+  assert_success
+  full=$(reports_in "$WT")
+  [ "${#full}" -gt 300 ]
+  assert_output "{\"systemMessage\": \"Report saved to ${full:0:300}\"}"
+}
+
+@test "every git the hook runs runs in the lead, with no GIT_DIR, GIT_WORK_TREE or -C, even when the report goes elsewhere (issue 29)" {
+  add_worktree
+  real=$(command -v git)
+  mkdir -p "$BATS_TEST_TMPDIR/gw"
+  printf '#!/bin/sh\nprintf "%%s|%%s|%%s|%%s\\n" "$(pwd -P)" "${GIT_DIR-}" "${GIT_WORK_TREE-}" "$*" >>"%s/git.log"\nexec "%s" "$@"\n' "$BATS_TEST_TMPDIR" "$real" >"$BATS_TEST_TMPDIR/gw/git"
+  chmod +x "$BATS_TEST_TMPDIR/gw/git"
+  json=$(stop_json "$(review_with "## Review: x — branch feature — commit $WT_SHA" '# changed title')")
+  PATH="$BATS_TEST_TMPDIR/gw:$PATH" run scripts/capture-review.sh stop <<<"$json"
+  assert_success
+  assert_equal "$(reports_in "$WT" | wc -l | tr -d ' ')" 1
+  [ -s "$BATS_TEST_TMPDIR/git.log" ]
+  # every call: the lead's directory, no GIT_DIR or GIT_WORK_TREE, and no argument that points git elsewhere
+  run grep -cv "^$(pwd -P)|||" "$BATS_TEST_TMPDIR/git.log"
+  assert_output 0
+  run grep -cE -e "$WT" -e '[| ](-C|--git-dir|--work-tree)' "$BATS_TEST_TMPDIR/git.log"
+  assert_output 0
+}
+
+@test "a STUCK report whose commit is only the lead's HEAD still goes to its branch's worktree, by stop and handback (issue 29)" {
+  add_worktree
+  lead=$(git rev-parse HEAD) # feature has moved past it: routing by commit would pick the lead
+  capture "## STUCK: x — branch feature — commit $lead"
+  handback_json "## STUCK: y — branch feature — commit $lead" | scripts/capture-review.sh handback
+  assert_equal "$(reports_in "$WT" | wc -l | tr -d ' ')" 2
+  assert_equal "$(reports_in "$PWD" | wc -l | tr -d ' ')" 0
+}

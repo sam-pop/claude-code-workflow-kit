@@ -10,7 +10,7 @@
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
   <a href="https://github.com/sam-pop/claude-code-workflow-kit/actions/workflows/check.yml"><img alt="check" src="https://github.com/sam-pop/claude-code-workflow-kit/actions/workflows/check.yml/badge.svg"></a>
-  <img alt="Version" src="https://img.shields.io/badge/version-1.8.1-informational">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.8.2-informational">
   <img alt="Claude Code" src="https://img.shields.io/badge/Claude%20Code-v2.1.292%2B-d97757">
   <img alt="Status" src="https://img.shields.io/badge/status-early-yellow">
 </p>
@@ -320,7 +320,7 @@ Everything verifies through one script, so agents, hooks and CI always check the
 | `check.sh test` | Unit and integration tests, with pass/skip counts |
 | `check.sh build` | Production build |
 | `check.sh security` | Secret scan (gitleaks), dependency audit, SAST (semgrep), tracked-secret-file check |
-| `check.sh doctor` | `CLAUDE.md` size, leftover placeholders, unconfigured checks, orphan or overdue open items, half-enabled extras; review stats with the metrics extra |
+| `check.sh doctor` | `CLAUDE.md` size, leftover placeholders, unconfigured checks, orphan or overdue open items, half-enabled extras, a symlinked `node_modules`; review stats with the metrics extra |
 | `check.sh all` | All of the above; non-zero on any failure |
 
 ## The agents
@@ -344,7 +344,7 @@ Configured in `.claude/settings.json`:
 | Mechanism | Effect |
 |---|---|
 | `permissions.deny` | Blocks `git push`, `reset --hard`, `clean`, `branch -D`, `branch -f`, `update-ref`, `checkout -- .`, `restore .`, `stash drop`, `stash clear`, `gh pr create`, `gh pr merge`, `gh repo delete`, `gh repo edit`, `gh repo archive`, `gh repo create`, `gh repo sync`, `npm publish`, and reading `.env` and `*.pem` files. Prefix rules: they prevent accidents, not attacks. |
-| `PostToolUse` on edits | Runs `check.sh lint --changed`; on failure, shows the output to Claude so it fixes the problem before moving on. Stays quiet until lint is configured. |
+| `PostToolUse` on edits | Runs `check.sh lint --changed` for an edit in the session's own checkout (an edit in another git worktree is not linted); on failure, shows the output to Claude so it fixes the problem before moving on. Stays quiet until lint is configured. |
 | `SubagentStop` (reviewer, security-auditor, codex-reviewer, writer) / `SubagentHandback` | Saves reviewer, auditor and Codex reports to `docs/reviews/`, and a writer's `## STUCK:` report, in the worktree named by the report's `— branch <branch> — commit <sha>` (else the session's checkout). With the verify-review extra on, reviewer and Codex reports saved in the session's checkout get a `### Verification` block from `scripts/verify-review.sh` (in another worktree: `not run (other worktree)`; check it by hand); when something is off, a one-line summary appears in the session. |
 | codex-reviewer frontmatter `PreToolUse` (codex extra) | Allows Bash only for `scripts/codex-review.sh plan <file>` and `high\|release [ref]`; the script itself refuses when the change edits the review tooling. Tested by script, not yet observed firing in a live session. |
 | `CLAUDE_CODE_FORK_SUBAGENT=0` | Agents run in sequence, and Claude waits for each report |
