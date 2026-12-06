@@ -71,6 +71,7 @@ The cross-reviewer is the one agent that asks another model family for a second 
   | `CROSS_REVIEW_ORDER` | comma list of `codex`, `antigravity`, no duplicates; a provider that is on but not listed is never called | `codex,antigravity` |
   | `CROSS_REVIEW_MODE` | `fallback` (the next provider runs only when the one before could not review), `both` (all in parallel, one report), `single` (the first on only) | `fallback` |
   | `CROSS_REVIEW_HIGH_BOTH_UNTIL` | `YYYY-MM-DD`: through that date `high` runs `both`; `plan` and `release` follow the mode; afterwards the seat line says `both-on-High window ended <date>` | unset |
+  | `CROSS_REVIEW_CODEX_BIN`, `CROSS_REVIEW_AGY_BIN` | the absolute path of the `codex` or `agy` CLI, for a `PATH` that lacks it (a non-login shell often has no `~/.local/bin`); it must be an executable that does not resolve inside the repository, otherwise the run exits 2 with nothing sent. Without them the seat uses `command -v`, then `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and `~/.npm-global/bin` | unset |
   | `CROSS_REVIEW_BUDGET` | whole seconds from 10 to 570 for the whole run; the limits below scale with it, except the flat 6 s reserve and the 5 s kill grace | 570 |
 
   The date is read as a **local** date, from the machine's clock where the script runs: a CI runner on UTC and a laptop in another zone can differ by a day around midnight, so set the date a day later than you need.
@@ -86,7 +87,7 @@ The cross-reviewer is the one agent that asks another model family for a second 
   6. A tracked file behind a filter driver (git-crypt, LFS) appears as git stores it, never as plaintext (no textconv, no external diff). Untracked filtered files, symlinks, directories and binaries are named, not sent.
   7. The run refuses (exit 5) when `scripts/cross-review.sh`, either adapter or `cross-reviewer.md` differs from the merge-base, or an adapter is new on the branch; review that change first. Moving an adapter between `.claude/optional/` and `scripts/` is no change.
   8. The checklist and `docs/conventions.md` come from the merge-base, not from the working tree; if the base has no `reviewer.md`, the working-tree copy is used and the report header says so.
-  9. Antigravity runs in plan mode with the sandbox on, and every run passes a deny rule for each tool action (command, read_file, write_file, mcp, read_url); a run whose tools were all denied and that returned no text counts as no response.
+  9. Antigravity runs in plan mode with the sandbox on, and every run passes a deny rule for each tool action (command, read_file, write_file, mcp, read_url), and runs with a private, empty agy home that links only the sign-in keychain, so no MCP server, plugin, hook or user agy setting is loaded and its conversation history stays in that home and is deleted with the run; a run whose tools were all denied and that returned no text counts as no response.
 
   Blind spots (documented, not fixed in code):
   - Unprefixed secrets (a bare password) pass.
@@ -97,11 +98,9 @@ The cross-reviewer is the one agent that asks another model family for a second 
   - Without `origin/<base>`, anything committed on the local base is trusted.
   - Codex's sandbox limits writes, not reads.
   - A prompt that is not valid UTF-8 is not sent to Antigravity (reported unavailable). The seat turns invalid bytes in a changed file into U+FFFD before the scan, so this only happens to a prompt that did not come from the seat.
-  - `agy` may keep the conversation in its own history (unverified).
+  - Linux: agy's sign-in under the private home is untested (nothing is linked there); if the run reports "not signed in (… isolated home …)" although `agy` works for you, tell the maintainer.
   - A provider's detached children (a process that left its process group) may outlive the kill. Members still in the group after the provider exits normally are stopped.
-  - That these session deny rules win over an allow rule in your own `agy` settings is the usual precedence but was not verified against the CLI; keep allow rules out of your `agy` settings.
   - The Codex failure reason is matched against its whole stderr, so a diff that Codex echoes can mislabel the reason (the label only; a failed run is still a failed run).
-  - `agy` 1.5.25 print mode ignores `agy mcp disable`: an MCP server that never connects hangs the run until it is removed or signed in.
   - An uncommitted `.gitattributes` edit that drops a filter (git-crypt) on an unlocked repo puts that file's plaintext in the diff.
   - A `TMPDIR` inside the repo and not git-ignored puts the script's own temporary files in the diff as untracked files.
 - **Reports from another transport.** A report that did not come from `scripts/cross-review.sh` is saved as `docs/reviews/<date>-<time>-<sha>-codex.md` (or `-antigravity.md`) starting with `## Codex review:` (or `## Antigravity review:`); with verify-review on, run `scripts/verify-review.sh <file>` and append its output.
@@ -113,7 +112,7 @@ The cross-reviewer is the one agent that asks another model family for a second 
 
 ### antigravity
 
-`scripts/extras.sh on antigravity` moves `scripts/cross-review-antigravity.sh` from `.claude/optional/` into `scripts/`. It needs the `agy` CLI (Google Antigravity), signed in once by running `agy`, and gitleaks. The plan, diff and release range leave for Google; on client work, get the client's OK first and record it in `docs/decisions.md`. The model is not pinned: the report header says `agy-default/high`, effort `high`. Antigravity runs in plan mode with the sandbox on and a deny rule for every tool action (command, read_file, write_file, mcp, read_url), from an empty directory, with the prompt on its stdin as one stream-json message; the seat first runs `agy usage` (no model call, no repository content) and does not start a run when the sign-in has failed or a Gemini limit is at 0%, and records the reset time. A run that reports "startup hung" means an enabled MCP server is not connecting: run `agy mcp list`, then `agy mcp remove <server>` or finish its sign-in; `agy` 1.5.25 print mode does not honour `agy mcp disable`.
+`scripts/extras.sh on antigravity` moves `scripts/cross-review-antigravity.sh` from `.claude/optional/` into `scripts/`. It needs the `agy` CLI (Google Antigravity), signed in once by running `agy`, and gitleaks. The plan, diff and release range leave for Google; on client work, get the client's OK first and record it in `docs/decisions.md`. The model is not pinned: the report header says `agy-default/high`, effort `high`. Antigravity runs in plan mode with the sandbox on and a deny rule for every tool action (command, read_file, write_file, mcp, read_url), from an empty directory, with the prompt on its stdin as one stream-json message; the seat first runs `agy usage` (no model call, no repository content) and does not start a run when the sign-in has failed or a Gemini limit is at 0%, and records the reset time. Both `agy` calls run with `HOME` set to a private directory in the seat's temporary directory (only `~/Library/Keychains` is linked into it, where macOS keeps the login keychain), so no MCP server, plugin, hook or user setting of your own `agy` is loaded and its history is deleted with the run; a run that reports "startup hung" did no work before its print timeout (is `agy` signed in?).
 
 ### profiles
 

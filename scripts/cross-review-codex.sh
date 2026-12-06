@@ -19,17 +19,18 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
 fi
 
 adapter_run() {
-  local prompt=$1 empty=$2 out=$3 limit=$4 rc last
+  local prompt=$1 empty=$2 out=$3 limit=$4 rc last bin
   put "$out" title Codex
   put "$out" model gpt-6.1-sol
   put "$out" effort high
-  if ! command -v codex >/dev/null; then
+  bin=$(find_cli codex) # an absolute path: CROSS_REVIEW_CODEX_BIN, PATH, or the usual places a non-login PATH lacks
+  if [[ -z "$bin" ]]; then
     put "$out" status unavailable
     put "$out" handed no
     put "$out" reason "not installed"
     return 0
   fi
-  printf '%s\0' codex exec -C "$empty" -m gpt-6.1-sol -c 'model_reasoning_effort="high"' -s read-only --ephemeral \
+  printf '%s\0' "$bin" exec -C "$empty" -m gpt-6.1-sol -c 'model_reasoning_effort="high"' -s read-only --ephemeral \
     --ignore-user-config --skip-git-repo-check -o "$out/report.md" - >"$out/argv.z"
   run_limited "$limit" "$empty" "$prompt" "$out/stdout" "$out/stderr" "$out/argv.z"
   rc=$?

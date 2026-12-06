@@ -7,6 +7,8 @@
 #                     git-ignored): only its text is sent, with a short plan-review brief
 #   guard             PreToolUse hook of the cross-reviewer agent: reads the hook JSON on stdin and
 #                     allows only `scripts/cross-review.sh high|release [ref]` and `plan <file>`
+#   find-cli <name>   prints where the seat finds the codex or agy CLI (see CROSS_REVIEW_CODEX_BIN below), or
+#                     nothing; scripts/extras.sh uses it for its "CLI not installed" warnings
 # Exit codes: 0 at least one provider reported (or there was nothing to review), 1 a local step failed
 #             (nothing sent), 2 usage, bad configuration, an unresolvable base, or a plan path that is
 #             missing or not a relative *.md, 3 no provider extra is on (or none is in the order) or gitleaks is not installed,
@@ -22,6 +24,9 @@
 #                                 (every provider, in parallel, one report) or single (the first provider only)
 #   CROSS_REVIEW_HIGH_BOTH_UNTIL  YYYY-MM-DD: through this local date `high` runs both; later it uses the mode
 #   CROSS_REVIEW_BUDGET           whole seconds, 10 to 570, for the whole run; the limits scale, the 6 s reserve does not; default 570
+#   CROSS_REVIEW_CODEX_BIN        absolute path of the codex CLI, for a PATH that lacks it (also CROSS_REVIEW_AGY_BIN);
+#   CROSS_REVIEW_AGY_BIN          not inside the repository. Without them: `command -v`, then ~/.local/bin,
+#                                 /opt/homebrew/bin, /usr/local/bin and ~/.npm-global/bin
 # A bad value exits 2 with nothing sent. A provider that is on (its adapter is at scripts/) but not in the
 # order is never called.
 #
@@ -372,7 +377,7 @@ put() {
 # res <out-dir> <key>: the last value an adapter put under the key.
 res() { sed -n "s/^$2=//p" "$1/result" 2>/dev/null | tail -n 1; }
 
-# run_limited <secs> <cwd> <stdin-file> <stdout-file> <stderr-file> <argv.z>
+# run_limited <secs> <cwd> <stdin-file> <stdout-file> <stderr-file> <argv.z> [<env.z>]
 # Runs the NUL-separated command in argv.z in a new session with the three streams on files, never pipes, so
 # the prompt is in no shell variable. The process group's id is in <dir of stdout-file>/pid while it runs.
 # At the limit the group gets SIGTERM, 5 s later SIGKILL, and the exit status is 124. A command that cannot
@@ -382,6 +387,13 @@ run_limited() {
   python3 -I - "$@" <<'PY' &
 import os, signal, subprocess, sys, time
 secs, cwd, fin, fout, ferr, argvz = sys.argv[1:7]
+env = None  # the optional env.z: NUL-separated KEY=VALUE entries applied over the environment
+if len(sys.argv) > 7:
+    env = dict(os.environ)
+    for kv in open(sys.argv[7], "rb").read().split(b"\0"):
+        k, eq, v = kv.partition(b"=")
+        if eq and k:
+            env[os.fsdecode(k)] = os.fsdecode(v)
 pidf = os.path.join(os.path.dirname(fout), "pid")
 p = None
 pending = []  # a signal that arrives before Popen has returned is acted on right after
@@ -440,7 +452,7 @@ try:
     if not argv:
         sys.exit(127)
     p = subprocess.Popen(argv, cwd=cwd, stdin=open(fin, "rb"), stdout=open(fout, "wb"),
-                         stderr=open(ferr, "wb"), start_new_session=True)
+                         stderr=open(ferr, "wb"), start_new_session=True, env=env)
 except (OSError, ValueError):
     sys.exit(127)
 if pending:
@@ -470,7 +482,7 @@ PY
 
 case "$MODE" in
   guard) guard ;;
-  high | release | plan) ;;
+  high | release | plan | find-cli) ;;
   *)
     sed -n '2,9p' "$0" >&2
     exit 2
@@ -487,6 +499,50 @@ badcfg() {
   echo "cross-review: $1" >&2
   exit 2
 }
+# CROSS_REVIEW_CODEX_BIN and CROSS_REVIEW_AGY_BIN: when set, an absolute path to an executable that does not
+# resolve inside the repository (a repository's own settings could otherwise point the seat at its own file).
+cli_bin_check() { # variable name
+  local v real root
+  [[ -n "${!1+x}" ]] || return 0
+  v="${!1}"
+  [[ "$v" == /* && -f "$v" && -x "$v" ]] || badcfg "$1 must be an absolute path to an executable (got: $(safe_name <<<"$v"))"
+  real=$(python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$v") || badcfg "$1 cannot be resolved"
+  root=$(pwd -P)
+  [[ "$real" != "$root" && "$real" != "$root"/* ]] || badcfg "$1 resolves inside the repository ($(safe_name <<<"$real")); point it at an installed CLI"
+}
+cli_bin_check CROSS_REVIEW_CODEX_BIN
+cli_bin_check CROSS_REVIEW_AGY_BIN
+# find_cli <codex|agy>: prints the absolute path of the CLI, or nothing. In order: the variable above, `command -v`,
+# then the places a non-login shell's PATH often lacks. Used by the adapters and, through `find-cli`, by extras.sh.
+find_cli() {
+  local var bin d
+  case "$1" in
+    codex) var=CROSS_REVIEW_CODEX_BIN ;;
+    agy) var=CROSS_REVIEW_AGY_BIN ;;
+    *) return 0 ;;
+  esac
+  if [[ -n "${!var+x}" ]]; then
+    echo "${!var}"
+    return 0
+  fi
+  bin=$(command -v "$1" 2>/dev/null)
+  if [[ "$bin" == /* && -f "$bin" && -x "$bin" ]]; then
+    echo "$bin"
+    return 0
+  fi
+  for d in "${HOME:-/nonexistent}/.local/bin" /opt/homebrew/bin /usr/local/bin "${HOME:-/nonexistent}/.npm-global/bin"; do
+    if [[ -f "$d/$1" && -x "$d/$1" ]]; then
+      echo "$d/$1"
+      return 0
+    fi
+  done
+  return 0
+}
+if [[ "$MODE" == find-cli ]]; then
+  [[ "${2:-}" == codex || "${2:-}" == agy ]] || badcfg "find-cli takes codex or agy"
+  find_cli "$2"
+  exit 0
+fi
 ORDER="${CROSS_REVIEW_ORDER-codex,antigravity}"
 SEAT_MODE="${CROSS_REVIEW_MODE-fallback}"
 BUDGET="${CROSS_REVIEW_BUDGET-570}"

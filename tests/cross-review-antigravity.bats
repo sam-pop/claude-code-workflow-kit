@@ -79,6 +79,76 @@ for a in open(sys.argv[1], "rb").read().split(b"\0")[:-1]:
   assert_equal "$(grep -c '^argv:' "$STUB_LOG/gitleaks.log")" 1
 }
 
+# agy runs with HOME set to a private directory inside the seat's temporary directory, so an MCP server, plugin,
+# hook or setting in the user's own agy home is never loaded (a server that never connects hangs print mode).
+@test "an enabled MCP server in the user's agy home does not hang the review: agy runs with a private HOME" {
+  mkdir -p "$HOME/.gemini/config"
+  printf '{"mcpServers":{"npx-thing":{"command":"npx","args":["-y","some-server"]}}}\n' >"$HOME/.gemini/config/mcp_config.json"
+  STUB_AGY_MCP_HANG=1 run seat high
+  assert_success
+  assert_line --index 0 --regexp '^## Antigravity review: '
+  assert_line "stub agy report"
+}
+
+@test "the stub hangs when it is given the user's HOME with an enabled MCP server (the test above can fail)" {
+  mkdir -p "$HOME/.gemini/antigravity"
+  printf '{"mcpServers":{"npx-thing":{"command":"npx"}}}\n' >"$HOME/.gemini/antigravity/mcp_config.json"
+  printf '{"event":"user","message":{"content":"x"}}\n' | STUB_AGY_MCP_HANG=1 agy --input-format stream-json --output-format stream-json -p= >"$BATS_TEST_TMPDIR/o.txt" 2>&1 || [[ $? -eq 3 ]]
+  grep -q '"finished_reason":"print_timeout"' "$BATS_TEST_TMPDIR/o.txt"
+}
+
+@test "both agy calls (usage and the review) run with the same private HOME, <seat temporary dir>/out/antigravity/home, never the user's, and it is gone after the run" {
+  run seat high
+  assert_success
+  h1=$(cat "$STUB_LOG/agy.1.home")
+  h2=$(cat "$STUB_LOG/agy.2.home")
+  assert_equal "$h1" "$h2"
+  [[ "$h1" == */out/antigravity/home ]]
+  [[ "$h1" != "$HOME" && "$h1" != "$HOME"/* && "$h1" != "$BATS_TEST_TMPDIR"/* ]]
+  [[ ! -e "$h1" && ! -e "${h1%/out/antigravity/home}" ]]
+}
+
+@test "where the user's HOME has Library/Keychains (macOS) the private HOME links only that; without it nothing is linked; the target survives the run" {
+  mkdir -p "$HOME/Library/Keychains" "$HOME/Library/Other" "$HOME/.gemini"
+  : >"$HOME/Library/Keychains/login.keychain-db"
+  run seat high
+  assert_success
+  for n in 1 2; do assert_equal "$(cat "$STUB_LOG/agy.$n.keychains")" "$HOME/Library/Keychains"; done
+  [[ -f "$HOME/Library/Keychains/login.keychain-db" ]]
+  rm -rf "$HOME/Library" "$STUB_LOG"/agy.*
+  run seat high
+  assert_success
+  [[ ! -e "$STUB_LOG/agy.2.keychains" || ! -s "$STUB_LOG/agy.2.keychains" ]]
+}
+
+@test "agy that is not on PATH but in ~/.local/bin is found and called through its absolute path; CROSS_REVIEW_AGY_BIN overrides it" {
+  path_without agy
+  mkdir -p "$HOME/.local/bin" "$BATS_TEST_TMPDIR/elsewhere"
+  ln -s "$REPO_ROOT/tests/stubs/agy" "$HOME/.local/bin/agy"
+  run seat high
+  assert_success
+  assert_equal "$(agy_calls)" 2
+  rm -f "$STUB_LOG"/agy.*
+  ln -s "$REPO_ROOT/tests/stubs/agy" "$BATS_TEST_TMPDIR/elsewhere/agy"
+  rm "$HOME/.local/bin/agy"
+  CROSS_REVIEW_AGY_BIN="$BATS_TEST_TMPDIR/elsewhere/agy" run seat high
+  assert_success
+  assert_equal "$(agy_calls)" 2
+}
+
+@test "CROSS_REVIEW_AGY_BIN that is relative, missing or inside the repository exits 2 and nothing is sent" {
+  printf '#!/bin/sh\nexit 0\n' >src/agy
+  chmod +x src/agy
+  ln -s "$PWD/src/agy" "$BATS_TEST_TMPDIR/link-into-repo"
+  for v in agy "$BATS_TEST_TMPDIR/missing" "$PWD/src/agy" "$BATS_TEST_TMPDIR/link-into-repo" ""; do
+    CROSS_REVIEW_AGY_BIN="$v" run scripts/cross-review.sh high
+    assert_failure 2
+    assert_output --regexp "CROSS_REVIEW_AGY_BIN (must be an absolute path|resolves inside)"
+  done
+  assert_equal "$(agy_calls)" 0
+  [[ ! -e "$STUB_LOG/gitleaks.log" ]]
+}
+
 @test "a response is relayed under the Antigravity header with its verdict" {
   run seat high
   assert_success
@@ -97,13 +167,13 @@ for a in open(sys.argv[1], "rb").read().split(b"\0")[:-1]:
 @test "sign-in failure in the main run: not signed in, prompt handed over" {
   STUB_AGY=auth run seat high
   assert_failure 6
-  assert_output --partial 'unavailable, prompt handed over (not signed in (run `agy` once))'
+  assert_output --partial 'unavailable, prompt handed over (not signed in (run `agy` once) (isolated home: '
 }
 
 @test "sign-in failure in agy usage: not signed in and the main run is never started, so the prompt is not handed over" {
   STUB_AGY_USAGE=auth run seat high
   assert_failure 6
-  assert_output --partial '- antigravity: unavailable (not signed in (run `agy` once))'
+  assert_output --partial '- antigravity: unavailable (not signed in (run `agy` once) (isolated home: agy runs with a private HOME, which may hide your sign-in))'
   assert_equal "$(agy_calls)" 1
 }
 
@@ -135,10 +205,10 @@ for a in open(sys.argv[1], "rb").read().split(b"\0")[:-1]:
   run ! kill -0 "$(cat "$STUB_LOG/agy.usage.child.pid")" 2>/dev/null
 }
 
-@test "print timeout with no turn and no token: startup hung, and the message names agy mcp list" {
+@test "print timeout with no turn and no token: startup hung (the safety net for a run that does nothing)" {
   STUB_AGY=hung run seat high
   assert_failure 6
-  assert_output --partial "startup hung: an MCP server that never connects? (agy mcp list; agy mcp remove <server> or finish its sign-in"
+  assert_output --partial "startup hung: no turn and no token before the print timeout (is agy signed in?)"
 }
 
 @test "print timeout after work was done: timed out, and the partial response is discarded, not relayed" {
@@ -198,6 +268,7 @@ for a in open(sys.argv[1], "rb").read().split(b"\0")[:-1]:
     put() { printf "%s=%s\n" "$2" "$3" >>"$1/result"; }
     res() { sed -n "s/^$2=//p" "$1/result" | tail -n 1; }
     scaled() { echo "$1"; }
+    find_cli() { command -v "$1"; }
     . scripts/cross-review-antigravity.sh
     adapter_run "$1" "$2" "$3" 500
     echo "status=$(res "$3" status) handed=$(res "$3" handed) reason=$(res "$3" reason)"' _ \

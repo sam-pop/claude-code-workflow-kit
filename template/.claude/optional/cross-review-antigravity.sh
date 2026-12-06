@@ -19,9 +19,15 @@
 # (command, read_file, write_file, mcp, read_url; probed on 1.5.25, where `file` and `url` are rejected as
 # unknown). Never add an allow or ask rule here. Before each run `agy usage` (no model call, no repository
 # content) is read for a spent Gemini limit; a failed check never blocks the run.
+# Both agy calls (usage and the review) run with HOME=<out-dir>/home, a private directory inside the seat's
+# temporary directory: agy then starts no MCP server and loads no plugin, hook or user setting of the real agy
+# home (a server that never connects hangs print mode), and its own state and conversation history end up in
+# that directory and are deleted with the run. Where $HOME/Library/Keychains exists (macOS: the login keychain is
+# found through HOME) the private home links only that; nothing is linked elsewhere, and a Linux sign-in kept
+# under the real HOME is untested. HOME reaches agy through the runner's env file (run_limited's seventh argument),
+# so argv holds only the agy path and its flags. The CLI is found by find_cli (the seat).
 # Facts probed on agy 1.5.25: exit 0 success (also with every tool denied and an empty response), 1 sign-in
-# failure, 2 usage error, 3 print timeout; an MCP server that never connects hangs print mode, and
-# `agy mcp disable` is not honoured there.
+# failure, 2 usage error, 3 print timeout; an MCP server that never connects hangs print mode.
 # Contract: adapter_run <prompt-file> <empty-dir> <out-dir> <limit-s> writes <out-dir>/result (put lines:
 # title, model, effort, status reported|unavailable, handed yes|no, reason, reset, note) and, when it reports,
 # <out-dir>/report.md. handed=yes means a process started with the prompt.
@@ -114,7 +120,7 @@ if rc == 124:
 if rc == 2:
     done("agy rejected the invocation (exit 2: a changed CLI?)")
 if re.search(r"authentication failed", stderr + " " + err_text, re.I):
-    done("not signed in (run `agy` once)")
+    done("not signed in (run `agy` once) (isolated home: agy runs with a private HOME, which may hide your sign-in)")
 if obj is None:
     done("unreadable output (exit %d)" % rc)
 turns = obj.get("num_turns") or 0
@@ -124,8 +130,7 @@ if text(ae.get("status")) == "RESOURCE_EXHAUSTED" or re.search(r"quota|exhausted
     done("quota or rate limit", earliest)
 timeout = rc == 3 or obj.get("finished_reason") == "print_timeout" or ae.get("reason") == "print_timeout"
 if timeout and turns == 0 and tokens == 0:
-    done("startup hung: an MCP server that never connects? (agy mcp list; agy mcp remove <server> or finish its sign-in; "
-         "agy mcp disable is not honoured by print mode in 1.5.25)")
+    done("startup hung: no turn and no token before the print timeout (is agy signed in?)")
 if timeout:
     done("timed out after %d s (partial response discarded)" % limit)
 response = text(obj.get("response"))
@@ -149,12 +154,13 @@ PY
 }
 
 adapter_run() {
-  local prompt=$1 empty=$2 out=$3 limit=$4 start=$SECONDS rc rest ptimeout k v earliest="" spent="" spent_reset=""
+  local prompt=$1 empty=$2 out=$3 limit=$4 start=$SECONDS bin rc rest ptimeout k v earliest="" spent="" spent_reset=""
   local seen=0
   put "$out" title Antigravity
   put "$out" model agy-default
   put "$out" effort high
-  if ! command -v agy >/dev/null; then
+  bin=$(find_cli agy) # an absolute path: CROSS_REVIEW_AGY_BIN, PATH, or the usual places a non-login PATH lacks
+  if [[ -z "$bin" ]]; then
     put "$out" status unavailable
     put "$out" handed no
     put "$out" reason "not installed"
@@ -179,6 +185,14 @@ PY
     if ((rc == 3)); then put "$out" reason "prompt is not valid UTF-8"; else put "$out" reason "cannot prepare the prompt"; fi
     return 0
   fi
+  # A private HOME for both agy calls, inside the seat's 0700 temporary directory (removed with it): no MCP server,
+  # plugin, hook or user setting from the real agy home is loaded, and agy's own state and conversation history
+  # stay here. Where the login keychain is found through HOME (macOS), only that is linked.
+  mkdir -p "$out/home" || return 1
+  if [[ -d "${HOME:-/nonexistent}/Library/Keychains" ]]; then
+    mkdir -p "$out/home/Library" && ln -s "$HOME/Library/Keychains" "$out/home/Library/Keychains"
+  fi
+  printf 'HOME=%s\0' "$out/home" >"$out/env.z"
   if ((limit < $(scaled 60))); then
     put "$out" status unavailable
     put "$out" handed no
@@ -186,13 +200,13 @@ PY
     return 0
   fi
   # Preflight: a spent Gemini limit or a missing sign-in is known before the prompt is handed over.
-  printf '%s\0' agy usage >"$out/usage.argv.z"
-  run_limited "$(scaled 15)" "$empty" /dev/null "$out/usage.out" "$out/usage.err" "$out/usage.argv.z"
+  printf '%s\0' "$bin" usage >"$out/usage.argv.z"
+  run_limited "$(scaled 15)" "$empty" /dev/null "$out/usage.out" "$out/usage.err" "$out/usage.argv.z" "$out/env.z"
   rc=$?
   if ((rc != 0)) && grep -Eiq 'authenticat' "$out/usage.out" "$out/usage.err" 2>/dev/null; then
     put "$out" status unavailable
     put "$out" handed no
-    put "$out" reason "not signed in (run \`agy\` once)"
+    put "$out" reason "not signed in (run \`agy\` once) (isolated home: agy runs with a private HOME, which may hide your sign-in)"
     return 0
   fi
   if ((rc == 0)); then
@@ -222,11 +236,11 @@ PY
   fi
   ptimeout=$((rest - $(scaled 45)))
   ((ptimeout < 1)) && ptimeout=1
-  printf '%s\0' agy --input-format stream-json --output-format stream-json --print-timeout "${ptimeout}s" --mode plan \
+  printf '%s\0' "$bin" --input-format stream-json --output-format stream-json --print-timeout "${ptimeout}s" --mode plan \
     --sandbox --effort high \
     --settings '{"artifactReviewPolicy":"always-proceed","permissions":{"deny":["command(*)","read_file(*)","write_file(*)","mcp(*)","read_url(*)"]}}' \
     -p= >"$out/argv.z"
-  run_limited "$rest" "$empty" "$out/stdin.jsonl" "$out/stdout" "$out/stderr" "$out/argv.z"
+  run_limited "$rest" "$empty" "$out/stdin.jsonl" "$out/stdout" "$out/stderr" "$out/argv.z" "$out/env.z"
   rc=$?
   put "$out" handed yes
   agy_classify "$out/stdout" "$out/stderr" "$rc" "$rest" "$out/report.md" "$earliest" >"$out/class"

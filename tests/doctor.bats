@@ -105,6 +105,7 @@ fails() { grep -c '^FAIL:' <<<"$output" || true; }
   tailor
   extras_on codex
   echo "      CODEX_API_KEY: x" >>.github/workflows/check.yml
+  skip_if_cli_installed codex
   path_without codex
   run bash scripts/doctor.sh
   assert_output --partial "warn: codex is on but the codex CLI is not installed"
@@ -114,6 +115,7 @@ fails() { grep -c '^FAIL:' <<<"$output" || true; }
 @test "warns when antigravity is on but the agy CLI is missing (via extras.sh status)" {
   tailor
   extras_on antigravity
+  skip_if_cli_installed agy
   path_without agy
   run bash scripts/doctor.sh
   assert_output --partial "warn: antigravity is on but the agy CLI is not installed"

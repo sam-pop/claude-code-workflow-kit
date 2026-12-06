@@ -3,7 +3,7 @@
 # Usage: scripts/extras.sh <status | on <name> | off <name>>
 #   status   one line per extra (<name>: on | off | not installed), then a warn: line for each
 #            extra with a copy in both places, codex on without the codex CLI, antigravity on without
-#            the agy CLI, the retired 1.8 relay (.claude/agents/codex-reviewer.md, scripts/codex-review.sh)
+#            the agy CLI (found as the cross-review seat finds it, scripts/cross-review.sh find-cli), the retired 1.8 relay (.claude/agents/codex-reviewer.md, scripts/codex-review.sh)
 #            still there, and CODEX_API_KEY in a workflow
 #   on, off  move the extra's file between .claude/optional/ (off) and its active path (on:
 #            .claude/agents/<file>.md, scripts/<file>.sh)
@@ -42,6 +42,12 @@ file_of() {
     metrics) echo review-stats.sh ;;
     *) return 1 ;;
   esac
+}
+
+# The codex or agy CLI as the cross-review seat finds it (CROSS_REVIEW_*_BIN, PATH, then ~/.local/bin and other
+# places a non-login PATH lacks); prints nothing when there is none. Without the seat, PATH alone.
+find_cli() {
+  if [[ -f scripts/cross-review.sh ]]; then bash scripts/cross-review.sh find-cli "$1" 2>/dev/null; else command -v "$1" 2>/dev/null; fi
 }
 
 dormant() { echo ".claude/optional/$1"; }
@@ -123,11 +129,11 @@ switch() { # on|off name
   fi
   echo "$x: $want. Record it in docs/decisions.md."
   if [[ "$want" == on && "$x" == antigravity ]]; then
-    command -v agy >/dev/null || echo "warn: the agy CLI is not installed (install Antigravity, then sign in once with agy)"
-    echo "Antigravity sees the plan text, each High-risk diff and the release range, which leave for Google. Sign in once with \`agy\`; a run that reports startup hung means an MCP server is not connecting (\`agy mcp list\`). Not available on Review-only."
+    [[ -n "$(find_cli agy)" ]] || echo "warn: the agy CLI is not installed (install Antigravity, then sign in once with agy)"
+    echo "Antigravity sees the plan text, each High-risk diff and the release range, which leave for Google. Sign in once with \`agy\`; every review runs with a private HOME (no MCP servers, plugins, hooks or user agy settings; only the login keychain is linked where macOS keeps it). Not available on Review-only."
   fi
   if [[ "$want" == on && "$x" == codex ]]; then
-    command -v codex >/dev/null || echo "warn: Codex CLI not installed (see https://learn.chatgpt.com/docs/non-interactive-mode)"
+    [[ -n "$(find_cli codex)" ]] || echo "warn: Codex CLI not installed (see https://learn.chatgpt.com/docs/non-interactive-mode)"
     echo "Codex sees each High-risk diff and the release range, which leave for OpenAI. On client work, get the client's OK first and record it. Not available on Review-only."
   fi
   return 0
@@ -151,11 +157,11 @@ status() {
       n=$((n + 1))
     fi
   done
-  if [[ $(where "$(file_of codex)") != off && $(where "$(file_of codex)") != none ]] && ! command -v codex >/dev/null; then
+  if [[ $(where "$(file_of codex)") != off && $(where "$(file_of codex)") != none ]] && [[ -z "$(find_cli codex)" ]]; then
     echo "warn: codex is on but the codex CLI is not installed"
     n=$((n + 1))
   fi
-  if [[ $(where "$(file_of antigravity)") != off && $(where "$(file_of antigravity)") != none ]] && ! command -v agy >/dev/null; then
+  if [[ $(where "$(file_of antigravity)") != off && $(where "$(file_of antigravity)") != none ]] && [[ -z "$(find_cli agy)" ]]; then
     echo "warn: antigravity is on but the agy CLI is not installed"
     n=$((n + 1))
   fi

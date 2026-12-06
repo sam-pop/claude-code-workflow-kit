@@ -4,7 +4,10 @@
 # .prompt (the "message.content" of the one stream-json line on stdin, as UTF-8). Like the real CLI a main run needs
 # `--input-format stream-json` and an attached, empty `-p=` (a detached -p takes the next flag as its value: exit 2),
 # and answers with NDJSON step_update events ending in {"event":"result","result":{...}} (the object of
-# `--output-format json`). It refuses settings keys it does not know (and any permissions allow or ask).
+# `--output-format json`). .home is the HOME it ran with and .keychains what $HOME/Library/Keychains links to, if
+# anything. STUB_AGY_MCP_HANG=1: a main run whose $HOME holds .gemini/config/mcp_config.json or
+# .gemini/antigravity/mcp_config.json with an enabled server hangs like `hung` (a real agy waits for an MCP server
+# that never connects); with another HOME it runs normally. It refuses settings keys it does not know (and any permissions allow or ask).
 #   `agy usage`, STUB_AGY_USAGE: ok (default) | five0 | weekly0 | auth | garbage | sleep (hang, child pid in
 #                                agy.usage.child.pid)
 #   main run,   STUB_AGY: ok (default) | block | needsfixes | noverdict | noresult (step_updates, no result event) |
@@ -16,6 +19,8 @@ while [[ -e "$log.$n.argv0" ]]; do n=$((n + 1)); done
 printf '%s\0' "$@" >"$log.$n.argv0"
 pwd -P >"$log.$n.cwd"
 echo $$ >"$log.$n.pid"
+echo "$HOME" >"$log.$n.home"
+readlink "$HOME/Library/Keychains" >"$log.$n.keychains" 2>/dev/null
 find . | sort >"$log.$n.ls"
 cat >"$log.$n.stdin"
 if [[ "${1:-}" == usage ]]; then
@@ -132,6 +137,16 @@ ok = ok and isinstance(deny, list) and all(isinstance(d, str) and re.match(r"^(c
 sys.exit(0 if ok else 1)' "$settings" 2>/dev/null; then
   echo "stub agy: unknown or forbidden settings key" >&2
   exit 2
+fi
+if [[ "${STUB_AGY_MCP_HANG:-0}" == 1 ]]; then
+  for c in "$HOME/.gemini/config/mcp_config.json" "$HOME/.gemini/antigravity/mcp_config.json"; do
+    if [[ -f "$c" ]] && python3 -I -c 'import json, sys
+cfg = json.load(open(sys.argv[1]))
+servers = cfg.get("mcpServers", {}) if isinstance(cfg, dict) else {}
+sys.exit(0 if any(isinstance(v, dict) and not v.get("disabled") for v in servers.values()) else 1)' "$c" 2>/dev/null; then
+      STUB_AGY=hung
+    fi
+  done
 fi
 emit() { # the result object: a step_update line, then the result event (the last line)
   printf '{"event":"step_update","step":{"type":"thinking"}}\n'

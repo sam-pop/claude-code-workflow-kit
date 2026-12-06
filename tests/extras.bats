@@ -68,6 +68,7 @@ metrics: off"
 
 @test "codex on and off moves the adapter and keeps edits; on without the codex CLI warns" {
   echo "# my edit" >>.claude/optional/cross-review-codex.sh
+  skip_if_cli_installed codex
   path_without codex
   run bash scripts/extras.sh on codex
   assert_success
@@ -83,14 +84,30 @@ metrics: off"
   assert_output "# my edit"
 }
 
+@test "codex only in ~/.local/bin (not on PATH) is found: neither on nor status warns that the CLI is missing" {
+  mkdir -p "$HOME/.local/bin"
+  ln -s "$REPO_ROOT/tests/stubs/codex" "$HOME/.local/bin/codex"
+  path_without codex
+  run bash scripts/extras.sh on codex
+  assert_success
+  refute_output --partial "CLI not installed"
+  run bash scripts/extras.sh status
+  refute_output --partial "codex CLI is not installed"
+  rm "$HOME/.local/bin/codex"
+  skip_if_cli_installed codex
+  run bash scripts/extras.sh status
+  assert_output --partial "warn: codex is on but the codex CLI is not installed"
+}
+
 @test "antigravity on and off moves the adapter and keeps edits; on says what leaves for Google; on without the agy CLI warns" {
   echo "# my edit" >>.claude/optional/cross-review-antigravity.sh
+  skip_if_cli_installed agy
   path_without agy
   run bash scripts/extras.sh on antigravity
   assert_success
   assert_output --partial "warn: the agy CLI is not installed"
   assert_output --partial "leave for Google"
-  assert_output --partial "agy mcp list"
+  assert_output --partial "private HOME"
   [[ -f scripts/cross-review-antigravity.sh && ! -e .claude/optional/cross-review-antigravity.sh ]]
   run bash scripts/extras.sh status
   assert_failure 1

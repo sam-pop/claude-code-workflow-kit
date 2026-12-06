@@ -88,6 +88,16 @@ use_stub() {
   case ":$PATH:" in *":$d:"*) ;; *) export PATH="$d:$PATH" ;; esac
 }
 
+# Skip when a real CLI sits in a place the seat searches beyond PATH (/opt/homebrew/bin, /usr/local/bin), so a test
+# of "not installed" means what it says. CI machines have neither.
+skip_if_cli_installed() {
+  local d
+  for d in /opt/homebrew/bin /usr/local/bin; do
+    [[ -x "$d/$1" ]] && skip "$1 is installed in $d, where the seat looks beyond PATH"
+  done
+  return 0
+}
+
 # Rebuild PATH as one directory of symlinks to everything on PATH except the named commands.
 path_without() {
   local d="$BATS_TEST_TMPDIR/path-without" dir f name skip n
