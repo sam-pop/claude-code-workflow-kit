@@ -209,9 +209,11 @@ PY
   done
 }
 
-@test "settings.json denies an agent running the roadmap merge and the roadmap cleanup --apply, with and without bash" {
+@test "settings.json denies an agent running the roadmap merge and the roadmap cleanup --apply, in the plain spellings" {
   for rule in 'Bash(scripts/roadmap/merge-when-green.sh:*)' 'Bash(bash scripts/roadmap/merge-when-green.sh:*)' \
-    'Bash(scripts/roadmap/cleanup.sh --apply:*)' 'Bash(bash scripts/roadmap/cleanup.sh --apply:*)'; do
+    'Bash(scripts/roadmap/cleanup.sh --apply:*)' 'Bash(bash scripts/roadmap/cleanup.sh --apply:*)' \
+    'Bash(./scripts/roadmap/merge-when-green.sh:*)' 'Bash(./scripts/roadmap/cleanup.sh --apply:*)' \
+    'Bash(python3 scripts/roadmap/roadmap.py merge-when-green:*)' 'Bash(python3 -I scripts/roadmap/roadmap.py merge-when-green:*)'; do
     run python3 -I -c 'import json, sys
 sys.exit(0 if sys.argv[2] in json.load(open(sys.argv[1]))["permissions"]["deny"] else 1)' template/.claude/settings.json "$rule"
     assert_success

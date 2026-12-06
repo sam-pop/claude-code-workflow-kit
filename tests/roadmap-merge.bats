@@ -45,9 +45,15 @@ calls() { grep -c -F -- "$1" "$STUB_LOG/gh.jsonl" || true; }
 merges() { calls '"op":"MergePr"'; }
 polls() { calls '"op":"PrChecks"'; }
 
+@test "merge-when-green: a head prefix shorter than 12 hex characters is a usage error" {
+  run "$MWG" 12 a1b2c3d --apply
+  assert_failure 2
+  [ ! -s "$STUB_LOG/gh.jsonl" ] # no gh call at all
+}
+
 @test "merge: a StatusContext SUCCESS and a CheckRun SUCCESS together are green, and the merge names the polled head" {
   mk_pr '{"contexts":['"$(sc legacy-ci SUCCESS),$(cr build SUCCESS)"']}'
-  run "$MWG" 12 a1b2c3d --apply
+  run "$MWG" 12 a1b2c3d4e5f6 --apply
   assert_success
   assert_output --partial "MERGED #12 at a1b2c3d4"
   assert_equal "$(pr 'pr["state"]')" MERGED
@@ -58,14 +64,14 @@ polls() { calls '"op":"PrChecks"'; }
 
 @test "merge: SKIPPED and NEUTRAL check runs count as passing" {
   mk_pr '{"contexts":['"$(cr lint SKIPPED),$(cr docs NEUTRAL),$(cr test SUCCESS)"']}'
-  run "$MWG" 12 a1b2c3d --apply
+  run "$MWG" 12 a1b2c3d4e5f6 --apply
   assert_success
   assert_equal "$(pr 'pr["state"]')" MERGED
 }
 
 @test "merge: with no checks at all it never merges, and polls until the timeout (zero checks is not green)" {
   mk_pr '{"contexts":[]}'
-  run "$MWG" 12 a1b2c3d --apply --timeout-min 3
+  run "$MWG" 12 a1b2c3d4e5f6 --apply --timeout-min 3
   assert_failure 1
   assert_output --partial "no checks reported"
   assert_output --partial "timed out after 3 minutes; not merged"
@@ -79,7 +85,7 @@ polls() { calls '"op":"PrChecks"'; }
   for bad in "cr FAILURE" "cr CANCELLED" "cr TIMED_OUT" "cr ACTION_REQUIRED" "cr STARTUP_FAILURE" "cr STALE" "sc FAILURE" "sc ERROR"; do
     # the failing check sits behind a passing one and a running one: failure wins over pending
     mk_pr '{"contexts":['"$(cr ok SUCCESS),$(crp slow),$(${bad%% *} broken "${bad#* }")"']}'
-    run "$MWG" 12 a1b2c3d --apply
+    run "$MWG" 12 a1b2c3d4e5f6 --apply
     assert_failure 1
     assert_output --partial "CI failed; not merging"
     assert_output --partial "broken: ${bad#* }"
@@ -90,7 +96,7 @@ polls() { calls '"op":"PrChecks"'; }
 
 @test "merge: a pending check is waited for, and it merges on the poll where everything has finished" {
   mk_pr '{"contexts":['"$(crp build),$(sc legacy PENDING)"'],"before_polls":[{},{"contexts":['"$(cr build SUCCESS),$(sc legacy SUCCESS)"']}]}'
-  run "$MWG" 12 a1b2c3d --apply
+  run "$MWG" 12 a1b2c3d4e5f6 --apply
   assert_success
   assert_output --partial "pending"
   assert_equal "$(polls)" 3
@@ -99,7 +105,7 @@ polls() { calls '"op":"PrChecks"'; }
 
 @test "merge: a check that never finishes times out with exit 1 and no merge" {
   mk_pr '{"contexts":['"$(crp build)"']}'
-  run "$MWG" 12 a1b2c3d --apply --timeout-min 2
+  run "$MWG" 12 a1b2c3d4e5f6 --apply --timeout-min 2
   assert_failure 1
   assert_output --partial "timed out after 2 minutes; not merged"
   assert_equal "$(merges)" 0
@@ -108,7 +114,7 @@ polls() { calls '"op":"PrChecks"'; }
 
 @test "merge: a head that does not start with the expected prefix exits 1 without merging" {
   mk_pr '{"contexts":['"$(cr build SUCCESS)"']}'
-  run "$MWG" 12 deadbee --apply
+  run "$MWG" 12 deadbeef0000 --apply
   assert_failure 1
   assert_output --partial "head moved to a1b2c3d4"
   assert_equal "$(merges)" 0
@@ -118,7 +124,7 @@ polls() { calls '"op":"PrChecks"'; }
   local state
   for state in CLOSED MERGED; do
     mk_pr '{"state":"'$state'","contexts":['"$(cr build FAILURE)"']}'
-    run "$MWG" 12 a1b2c3d --apply
+    run "$MWG" 12 a1b2c3d4e5f6 --apply
     assert_success
     assert_output --partial "PR #12 is $state; nothing to do"
     assert_equal "$(merges)" 0
@@ -127,7 +133,7 @@ polls() { calls '"op":"PrChecks"'; }
 
 @test "merge: without --apply it checks once, says what it would do, and never calls mergePullRequest" {
   mk_pr '{"contexts":['"$(cr build SUCCESS)"']}'
-  run "$MWG" 12 a1b2c3d
+  run "$MWG" 12 a1b2c3d4e5f6
   assert_success
   assert_output --partial "would merge #12 at a1b2c3d4"
   assert_output --partial "after one more green poll"
@@ -140,11 +146,11 @@ polls() { calls '"op":"PrChecks"'; }
 
 @test "merge: a dry run on a failed check exits 1, and on a pending check exits 0 and says it would wait" {
   mk_pr '{"contexts":['"$(cr build FAILURE)"']}'
-  run "$MWG" 12 a1b2c3d
+  run "$MWG" 12 a1b2c3d4e5f6
   assert_failure 1
   assert_output --partial "CI failed; would not merge"
   mk_pr '{"contexts":['"$(crp build)"']}'
-  run "$MWG" 12 a1b2c3d
+  run "$MWG" 12 a1b2c3d4e5f6
   assert_success
   assert_output --partial "would wait"
   assert_equal "$(polls)" 1
@@ -153,7 +159,7 @@ polls() { calls '"op":"PrChecks"'; }
 
 @test "merge: the head moving between the last poll and the merge is refused by GitHub, so exit 1 and nothing merges" {
   mk_pr '{"contexts":['"$(cr build SUCCESS)"'],"after_polls":[{},{"headRefOid":"'$MOVED'"}]}'
-  run "$MWG" 12 a1b2c3d --apply
+  run "$MWG" 12 a1b2c3d4e5f6 --apply
   assert_failure 1
   assert_output --partial "head moved to ffffffff"
   # the merge asked for the head that was polled, not the new one
@@ -164,7 +170,7 @@ polls() { calls '"op":"PrChecks"'; }
 
 @test "merge: another session merging it between the last poll and the merge is exit 0, not a failure" {
   mk_pr '{"contexts":['"$(cr build SUCCESS)"'],"after_polls":[{},{"state":"MERGED"}]}'
-  run "$MWG" 12 a1b2c3d --apply
+  run "$MWG" 12 a1b2c3d4e5f6 --apply
   assert_success
   assert_output --partial "PR #12 is MERGED; nothing to do"
 }
@@ -172,7 +178,7 @@ polls() { calls '"op":"PrChecks"'; }
 @test "merge: a merge answer lost after GitHub merged is confirmed by re-reading, with exactly one merge call" {
   mk_pr '{"contexts":['"$(cr build SUCCESS)"']}'
   export STUB_GH_FAIL="MergePr:1:502:applied"
-  run "$MWG" 12 a1b2c3d --apply
+  run "$MWG" 12 a1b2c3d4e5f6 --apply
   assert_success
   assert_equal "$(merges)" 1
   assert_equal "$(pr 'pr["state"]')" MERGED
@@ -180,22 +186,22 @@ polls() { calls '"op":"PrChecks"'; }
 
 @test "merge: --method squash and rebase reach GitHub as SQUASH and REBASE, and the default is MERGE" {
   mk_pr '{"contexts":['"$(cr build SUCCESS)"']}'
-  run "$MWG" 12 a1b2c3d --apply
+  run "$MWG" 12 a1b2c3d4e5f6 --apply
   assert_success
   assert_equal "$(pr 'pr["merged_with"]')" MERGE
   mk_pr '{"contexts":['"$(cr build SUCCESS)"']}'
-  run "$MWG" 12 a1b2c3d --apply --method squash
+  run "$MWG" 12 a1b2c3d4e5f6 --apply --method squash
   assert_success
   assert_equal "$(pr 'pr["merged_with"]')" SQUASH
   mk_pr '{"contexts":['"$(cr build SUCCESS)"']}'
-  run "$MWG" 12 a1b2c3d --apply --method rebase
+  run "$MWG" 12 a1b2c3d4e5f6 --apply --method rebase
   assert_success
   assert_equal "$(pr 'pr["merged_with"]')" REBASE
 }
 
 @test "merge: a failing check on the second page of checks is seen (only the first page read would merge)" {
   mk_pr '{"contexts":['"$(cr a SUCCESS),$(cr b SUCCESS),$(cr c SUCCESS),$(cr d SUCCESS),$(cr e FAILURE)"']}'
-  STUB_GH_PAGE=2 run "$MWG" 12 a1b2c3d --apply
+  STUB_GH_PAGE=2 run "$MWG" 12 a1b2c3d4e5f6 --apply
   assert_failure 1
   assert_output --partial "CI failed; not merging"
   assert_equal "$(merges)" 0
@@ -203,7 +209,7 @@ polls() { calls '"op":"PrChecks"'; }
 
 @test "merge: a pull request that does not exist exits 1" {
   mk_pr '{}'
-  run "$MWG" 99 a1b2c3d --apply
+  run "$MWG" 99 a1b2c3d4e5f6 --apply
   assert_failure 1
   assert_output --partial "pull request #99 not found"
 }
@@ -213,29 +219,29 @@ polls() { calls '"op":"PrChecks"'; }
   run "$MWG"
   assert_failure 2
   assert_output --partial "Usage:"
-  run "$MWG" abc a1b2c3d
+  run "$MWG" abc a1b2c3d4e5f6
   assert_failure 2
   run "$MWG" 12 not-hex
   assert_failure 2
-  run "$MWG" 12 a1b2c3d --method fast-forward
+  run "$MWG" 12 a1b2c3d4e5f6 --method fast-forward
   assert_failure 2
-  run "$MWG" 12 a1b2c3d --timeout-min 0
+  run "$MWG" 12 a1b2c3d4e5f6 --timeout-min 0
   assert_failure 2
-  run "$MWG" 12 a1b2c3d --bogus
+  run "$MWG" 12 a1b2c3d4e5f6 --bogus
   assert_failure 2
   assert_equal "$(polls)" 0
 }
 
 @test "merge: a missing project.config.yml exits 2 and names it" {
   rm project.config.yml
-  run "$MWG" 12 a1b2c3d
+  run "$MWG" 12 a1b2c3d4e5f6
   assert_failure 2
   assert_output --partial "project.config.yml"
 }
 
 @test "merge: without gh on PATH it exits 1 and says so" {
   path_without gh
-  run "$MWG" 12 a1b2c3d
+  run "$MWG" 12 a1b2c3d4e5f6
   assert_failure 1
   assert_output --partial "gh is required"
 }
@@ -243,7 +249,7 @@ polls() { calls '"op":"PrChecks"'; }
 @test "merge: a second check that appears on the second poll is waited for, and nothing merges until the same checks are green twice in a row (F6)" {
   # poll 1: build green. poll 2: e2e has been registered and is running. poll 3: both green. poll 4: both green again.
   mk_pr '{"contexts":['"$(cr build SUCCESS)"'],"before_polls":[{},{"contexts":['"$(cr build SUCCESS),$(crp e2e)"']},{"contexts":['"$(cr build SUCCESS),$(cr e2e SUCCESS)"']}]}'
-  run "$MWG" 12 a1b2c3d --apply
+  run "$MWG" 12 a1b2c3d4e5f6 --apply
   assert_success
   assert_equal "$(polls)" 4
   assert_equal "$(merges)" 1
@@ -251,7 +257,7 @@ polls() { calls '"op":"PrChecks"'; }
 
 @test "merge: a new check that is already green on the second poll still restarts the count, so the same set must hold on two polls (F6)" {
   mk_pr '{"contexts":['"$(cr build SUCCESS)"'],"before_polls":[{},{"contexts":['"$(cr build SUCCESS),$(cr lint SUCCESS)"']}]}'
-  run "$MWG" 12 a1b2c3d --apply
+  run "$MWG" 12 a1b2c3d4e5f6 --apply
   assert_success
   assert_equal "$(polls)" 3
   assert_equal "$(merges)" 1
@@ -259,7 +265,7 @@ polls() { calls '"op":"PrChecks"'; }
 
 @test "merge: all checks passing but the rollup not yet SUCCESS is not green, and times out without merging (F6)" {
   mk_pr '{"rollup_state":"PENDING","contexts":['"$(cr build SUCCESS)"']}'
-  run "$MWG" 12 a1b2c3d --apply --timeout-min 3
+  run "$MWG" 12 a1b2c3d4e5f6 --apply --timeout-min 3
   assert_failure 1
   assert_output --partial "timed out after 3 minutes; not merged"
   assert_equal "$(merges)" 0
@@ -267,7 +273,7 @@ polls() { calls '"op":"PrChecks"'; }
 
 @test "merge: the confirming poll may come after the last waiting poll, so --timeout-min 1 can still merge (F6)" {
   mk_pr '{"contexts":['"$(cr build SUCCESS)"']}'
-  run "$MWG" 12 a1b2c3d --apply --timeout-min 1
+  run "$MWG" 12 a1b2c3d4e5f6 --apply --timeout-min 1
   assert_success
   assert_equal "$(merges)" 1
 }
@@ -275,7 +281,7 @@ polls() { calls '"op":"PrChecks"'; }
 @test "merge: a pull request closed without merging after a lost merge answer says so and never claims MERGED (F14)" {
   mk_pr '{"contexts":['"$(cr build SUCCESS)"'],"after_polls":[{},{"state":"CLOSED"}]}'
   export STUB_GH_FAIL="MergePr:1:502"
-  run "$MWG" 12 a1b2c3d --apply
+  run "$MWG" 12 a1b2c3d4e5f6 --apply
   assert_success
   assert_output --partial "closed without merging"
   refute_output --partial "MERGED"
@@ -284,7 +290,7 @@ polls() { calls '"op":"PrChecks"'; }
 
 @test "merge: run from the dormant .claude/optional/roadmap directory it refuses with exit 2 and names extras.sh (F12)" {
   bash scripts/extras.sh off roadmap >/dev/null
-  run .claude/optional/roadmap/merge-when-green.sh 12 a1b2c3d
+  run .claude/optional/roadmap/merge-when-green.sh 12 a1b2c3d4e5f6
   assert_failure 2
   assert_output --partial "scripts/extras.sh on roadmap"
   [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" = 1 ]

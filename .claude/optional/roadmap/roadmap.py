@@ -1325,7 +1325,9 @@ MAX_DOC_BYTES = 2 * 1024 * 1024
 EXTRACT_TIMEOUT = 600  # seconds for one claude call
 PREFIX_CHARS = 120
 RECONCILE_SKEW = 120  # seconds before a create was started that the reconcile search looks back to
-MARKER = "<!-- roadmap-adopt:%s -->"  # ends every issue body import creates: how a lost create is found again
+MARKER = "<!-- roadmap-adopt:%s:%s -->"  # ends every issue body import creates: how a lost create is found again.
+# The second part is a random nonce kept only in import.state.json, so nobody else can write a matching body before
+# the issue exists, and of several issues that end with it the oldest (the first created) is the one import made.
 FROZEN_MARK = "<!-- roadmap-frozen -->"
 EXTRACT_QUERY = "Extract the backlog entries from the document on stdin."
 EXTRACT_SCHEMA = {
@@ -2013,15 +2015,18 @@ def _import_row(gh, cfg, w, st, row):
     rs = st.rows.setdefault(key, {})
     if "number" not in rs:
         path = "repos/%s/issues" % slug
-        marker = MARKER % key
         resumed = "create_started" in rs
-        if not resumed:
-            rs["create_started"] = _utc_now()
+        if not resumed or not rs.get("nonce"):
+            rs["create_started"] = rs.get("create_started") or _utc_now()
+            rs["nonce"] = rs.get("nonce") or os.urandom(12).hex()
             st.save()
+        marker = MARKER % (key, rs["nonce"])
 
         def find():
             query = "%s?state=all&since=%s&per_page=100" % (path, _since(rs["create_started"]))
-            return next((i for i in gh.rest_all(query) if marker in (i.get("body") or "")), None)
+            hits = [i for i in gh.rest_all(query) if (i.get("body") or "").rstrip().endswith(marker)
+                    and isinstance(i.get("number"), int)]
+            return min(hits, key=lambda i: i["number"]) if hits else None
 
         text = row["body"].rstrip()
         if row["source"]:
@@ -2039,6 +2044,7 @@ def _import_row(gh, cfg, w, st, row):
             raise Fatal("GitHub's answer to creating %r holds no number, node_id or html_url" % row["title"])
         rs.update({"number": made["number"], "node_id": made["node_id"], "url": made["html_url"]})
         rs.pop("create_started", None)
+        rs.pop("nonce", None)
         st.save()
     if "item" not in rs:
         data = _idempotent(gh, "AddItem", Q_ADD_ITEM, {"input": {"projectId": w.project["id"], "contentId": rs["node_id"]}})
@@ -2574,7 +2580,7 @@ def cmd_merge_when_green(args):
         else:
             pos.append(a)
         i += 1
-    if len(pos) != 2 or not re.match(r"^[0-9]{1,9}$", pos[0]) or not re.match(r"^[0-9a-fA-F]{4,64}$", pos[1]):
+    if len(pos) != 2 or not re.match(r"^[0-9]{1,9}$", pos[0]) or not re.match(r"^[0-9a-fA-F]{12,64}$", pos[1]):
         return usage("merge-when-green")
     pr, prefix = int(pos[0]), pos[1].lower()
     if pr < 1 or method not in MERGE_METHODS or timeout_min < 1:

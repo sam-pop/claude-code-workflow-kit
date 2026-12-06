@@ -2,7 +2,7 @@
 # Merge one pull request only when every check on its exact head has succeeded.
 # Usage: scripts/roadmap/merge-when-green.sh <pr> <sha-prefix> [--method merge|squash|rebase] [--timeout-min N] [--apply]
 #   <pr>          the pull request number, in the repo named by project.config.yml
-#   <sha-prefix>  the start of the head commit you reviewed; any other head stops it
+#   <sha-prefix>  the head commit you reviewed, at least its first 12 hex digits; any other head stops it
 #   --method      how GitHub merges (default merge)
 #   --timeout-min with --apply, how many minutes to wait for the checks, one poll a minute (default 120); the poll that
 #                 confirms a green one may come after it

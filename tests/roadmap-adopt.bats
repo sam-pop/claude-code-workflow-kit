@@ -479,6 +479,47 @@ print(sorted(("create_started" in r, "number" in r) for r in rows.values()))' "$
   assert_output 4
 }
 
+@test "import: an issue someone else made with a copy of the marker is never taken for the lost one" {
+  board_ready
+  extract_ok
+  STUB_GH_FAIL='createIssue:2:502:applied,listIssues:1+:502' run "$RM" adopt import --apply
+  assert_failure 1
+  # another account copies the body of the issue import made (its marker included) into a new issue
+  gh_edit 'items = s["issues"]["acme/widgets"]
+ours = items[-1]
+fake = dict(ours, number=ours["number"] + 100, id=ours["id"] + 100, node_id="I_spoof", html_url=ours["html_url"] + "00", title="spoof", user={"login": "someone-else"})
+items.insert(0, fake)'
+  # the marker is not guessable from the row: it carries a random part kept only in the state file
+  run python3 -I -c 'import json, sys
+st = json.load(open(sys.argv[1]))
+print(any(len(r.get("nonce", "")) >= 16 for r in st["rows"].values()))' "$DATA/import.state.json"
+  assert_output True
+  export STUB_GH_FAIL=
+  run "$RM" adopt import --apply
+  assert_success
+  run python3 -I -c 'import json, sys
+st = json.load(open(sys.argv[1]))
+print(sorted(r["number"] for r in st["rows"].values()))' "$DATA/import.state.json"
+  refute_output --partial "102"
+  run calls '"op":"createIssue"'
+  assert_output 4
+}
+
+@test "import: a marker that is only quoted inside a body, not ending it, does not count" {
+  board_ready
+  extract_ok
+  STUB_GH_FAIL='createIssue:2:502:applied,listIssues:1+:502' run "$RM" adopt import --apply
+  assert_failure 1
+  gh_edit 'items = s["issues"]["acme/widgets"]
+items[-1]["body"] = items[-1]["body"] + "\nquoted afterwards"'
+  export STUB_GH_FAIL=
+  run "$RM" adopt import --apply
+  assert_success
+  # the doctored issue is not reconciled, so the row is created again
+  run calls '"op":"createIssue"'
+  assert_output 5
+}
+
 @test "import: a held lock exits 1 naming the lock file and makes no GitHub write" {
   board_ready
   extract_ok

@@ -78,7 +78,7 @@ When every step is done, run `check` again: it exits 0.
 Three steps turn a TODO or open-items file into issues on the board, and mark the file as frozen. Run `bootstrap --apply` first so the labels, milestones and board exist.
 
 1. `roadmap.sh adopt extract <doc>...` asks a model to read each document and writes one row per entry to `<data_dir>/import.json`, with the plan in `<data_dir>/adopt-plan.md`. Standard output holds counts and paths only. Rows you already have, edited or not, are kept as they are; running it again adds only new entries (a row you delete from `import.json` is added again by the next extract: set `skip: true` on it instead), and a chunk of the document that has not changed is not sent again (its answer is cached in `<data_dir>/extract/`). A row whose `source_prefix` is not verbatim in the document is rejected and listed in the plan.
-2. Review `adopt-plan.md` and edit `import.json`. Then `roadmap.sh adopt import` is a dry run that checks every row against GitHub (labels, milestones, board options, parents) and updates the plan; `adopt import --apply` creates one issue per row, adds it to the board, sets Status, Priority, Effort and Workstream, and links the parent as a sub-issue. Progress is saved after every step in `<data_dir>/import.state.json`, so a rerun resumes and creates nothing twice; an issue whose creation was lost in a failed call is found again by a hidden marker at the end of its body.
+2. Review `adopt-plan.md` and edit `import.json`. Then `roadmap.sh adopt import` is a dry run that checks every row against GitHub (labels, milestones, board options, parents) and updates the plan; `adopt import --apply` creates one issue per row, adds it to the board, sets Status, Priority, Effort and Workstream, and links the parent as a sub-issue. Progress is saved after every step in `<data_dir>/import.state.json`, so a rerun resumes and creates nothing twice; an issue whose creation was lost in a failed call is found again by a hidden marker at the end of its body. The marker carries a random part kept only in `import.state.json`, and when several issues end with it the oldest wins, so an issue someone else opens with a copied marker is never taken for yours.
 3. `roadmap.sh adopt freeze <doc> --apply` puts one banner under the document's title saying the live backlog is the board, adds a link to its issue in front of each entry, and tags each other top-level list item "not yet an issue". Without `--apply` it writes only `<data_dir>/freeze-plan.md`. A second `--apply` changes nothing.
 
 An issue title or body is data: it is passed to GitHub as a JSON value and never through a shell.
@@ -115,7 +115,7 @@ GitHub limits how fast a token may create content, and a long run can reach the 
 
 `scripts/roadmap/merge-when-green.sh <pr> <sha-prefix> [--method merge|squash|rebase] [--timeout-min N] [--apply]` merges one pull request in the repo named by `project.config.yml`.
 
-- `<sha-prefix>` is the start of the head commit you reviewed. If the pull request's head is anything else, it stops with exit 1.
+- `<sha-prefix>` is the head commit you reviewed: the full SHA, or at least its first 12 hex digits (a shorter prefix is a usage error, because a 7-digit one can be matched by a pushed commit). If the pull request's head is anything else, it stops with exit 1.
 - Without `--apply` it reads the checks once and prints what it would do. It never merges.
 - With `--apply` it polls once a minute, up to `--timeout-min` (default 120). It never reads green from one poll: the same set of checks, all passing, and GitHub's overall state SUCCESS when GitHub gives one, must be seen on two polls in a row (a poll that confirms a green one may come after the timeout). The merge names the head it polled, so GitHub refuses it if the branch moved since.
 - A check that is registered later than one poll interval can still be missed. The real gate is branch protection with the checks that matter set as required: use it, and treat this script as a convenience on top.
@@ -124,7 +124,7 @@ GitHub limits how fast a token may create content, and a long run can reach the 
 
 Exit codes: 0 merged, or no longer open (dry run: it would merge after one more green poll, or would wait); 1 a check failed, the head moved, it timed out, or GitHub failed; 2 usage, an invalid config, or run from the dormant `.claude/optional/roadmap/` (run `scripts/extras.sh on roadmap` first).
 
-`settings.json` denies an agent running `merge-when-green.sh` (every call, the dry run included) and `cleanup.sh --apply` (the dry run stays allowed), each also with a leading `bash`. Deny rules prevent accidents, not attacks: other spellings, such as `./scripts/roadmap/merge-when-green.sh` or `python3 -I scripts/roadmap/roadmap.py merge-when-green`, are not covered.
+`settings.json` denies an agent running `merge-when-green.sh` (every call, the dry run included) and `cleanup.sh --apply` (the dry run stays allowed), each also with a leading `bash` or `./`, and the merge also as `python3 [-I] scripts/roadmap/roadmap.py merge-when-green`. Deny rules prevent accidents, not attacks: other spellings, such as an absolute path or `env python3 ...`, are not covered.
 
 ## Clean up worktrees and branches
 
