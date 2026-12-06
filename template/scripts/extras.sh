@@ -7,6 +7,7 @@
 #            still there, and CODEX_API_KEY in a workflow
 #   on, off  move the extra's file between .claude/optional/ (off) and its active path (on:
 #            .claude/agents/<file>.md, scripts/<file>.sh)
+#            `off codex` refuses while the retired 1.8 relay .claude/agents/codex-reviewer.md is there
 # Extras (docs/rollout.md, Extras), one file each:
 #   codex          scripts/cross-review-codex.sh
 #   antigravity    scripts/cross-review-antigravity.sh
@@ -83,6 +84,12 @@ switch() { # on|off name
     echo "unknown extra: $x" >&2
     usage
   }
+  # The retired 1.8 relay runs the retired script, which sends diffs to OpenAI on its own; moving the codex
+  # adapter would not stop it, so `off codex` refuses until it is deleted.
+  if [[ "$want" == off && "$x" == codex ]] && there .claude/agents/codex-reviewer.md; then
+    echo "refused: the retired 1.8 relay .claude/agents/codex-reviewer.md is still active and would keep sending diffs to OpenAI; delete it (and scripts/codex-review.sh), then run this again (CHANGELOG 1.9)" >&2
+    return 1
+  fi
   st=$(where "$f")
   if [[ "$st" == none ]]; then
     if [[ "$want" == on ]]; then

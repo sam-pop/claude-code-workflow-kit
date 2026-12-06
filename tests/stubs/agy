@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # Stub of the Antigravity CLI (agy 1.5.25) for tests. Logs every call to $STUB_LOG: agy.<n>.argv0 (argv, NUL
 # separated), .pid, .kind (usage or main), .cwd, .ls (listing of the working directory), .stdin and, for a main run,
-# .prompt (the -p= value, byte for byte). Like the real CLI it takes the prompt only as -p=<text> (a detached
-# -p is a usage error, exit 2) and refuses settings keys it does not know (and any permissions allow or ask).
+# .prompt (the "message.content" of the one stream-json line on stdin, as UTF-8). Like the real CLI a main run needs
+# `--input-format stream-json` and an attached, empty `-p=` (a detached -p takes the next flag as its value: exit 2),
+# and answers with NDJSON step_update events ending in {"event":"result","result":{...}} (the object of
+# `--output-format json`). It refuses settings keys it does not know (and any permissions allow or ask).
 #   `agy usage`, STUB_AGY_USAGE: ok (default) | five0 | weekly0 | auth | garbage | sleep (hang, child pid in
 #                                agy.usage.child.pid)
-#   main run,   STUB_AGY: ok (default) | block | needsfixes | noverdict | denied | auth | quota | hung | slow | usage-error |
-#                         garbage | sleep (hang, child pid in agy.child.pid)
+#   main run,   STUB_AGY: ok (default) | block | needsfixes | noverdict | noresult (step_updates, no result event) |
+#                         denied | auth | quota | hung | slow | usage-error | garbage (not JSON) | sleep (hang, child
+#                         pid in agy.child.pid)
 log="${STUB_LOG:-/tmp}/agy"
 n=1
 while [[ -e "$log.$n.argv0" ]]; do n=$((n + 1)); done
@@ -46,16 +49,39 @@ if [[ "${1:-}" == usage ]]; then
   exit 0
 fi
 echo main >"$log.$n.kind"
-prompt=""
+# The main run reads the prompt on stdin as ONE stream-json line, {"event":"user","message":{"content":"<text>"}},
+# with `--input-format stream-json` and an empty attached `-p=`; a detached -p takes the next flag as its value
+# (exit 2), a non-empty -p= is refused here because the prompt must never be a process argument.
 have_p=0
+have_in=0
+have_out=0
 settings=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    -p=*)
-      prompt=${1#-p=}
+    -p=)
       have_p=1
       ;;
-    --print-timeout | --output-format | --mode | --effort)
+    -p=* | -p)
+      echo "stub agy: the prompt goes on stdin; -p= must be attached and empty (got ${1:0:4})" >&2
+      exit 2
+      ;;
+    --input-format)
+      shift
+      [[ "${1:-}" == stream-json ]] || {
+        echo "stub agy: --input-format must be stream-json" >&2
+        exit 2
+      }
+      have_in=1
+      ;;
+    --output-format)
+      shift
+      [[ "${1:-}" == stream-json ]] || {
+        echo "stub agy: the stub only speaks --output-format stream-json" >&2
+        exit 2
+      }
+      have_out=1
+      ;;
+    --print-timeout | --mode | --effort)
       shift
       ;;
     --settings)
@@ -70,11 +96,29 @@ while [[ $# -gt 0 ]]; do
   esac
   shift
 done
-if [[ $have_p == 0 ]]; then
-  echo "stub agy: the prompt must be given as -p=<text>" >&2
+if [[ $have_p == 0 || $have_in == 0 || $have_out == 0 ]]; then
+  echo "stub agy: needs --input-format stream-json, --output-format stream-json and an empty -p=" >&2
   exit 2
 fi
-printf '%s' "$prompt" >"$log.$n.prompt"
+# stdin: exactly one line, a "user" event whose message.content is a string; the text goes to .prompt as UTF-8.
+if ! python3 -I -c 'import json, sys
+raw = open(sys.argv[1], "rb").read()
+lines = raw.split(b"\n")
+if lines and lines[-1] == b"":
+    lines.pop()
+ok = len(lines) == 1
+try:
+    ev = json.loads(lines[0].decode("utf-8")) if ok else None
+except ValueError:
+    ev = None
+msg = ev.get("message") if isinstance(ev, dict) else None
+content = msg.get("content") if isinstance(msg, dict) else None
+if not (isinstance(ev, dict) and ev.get("event") == "user" and isinstance(content, str) and content):
+    sys.exit(1)
+open(sys.argv[2], "wb").write(content.encode("utf-8"))' "$log.$n.stdin" "$log.$n.prompt"; then
+  echo 'stream input "user" message has no content' >&2
+  exit 1
+fi
 # Settings the real CLI accepts here: artifactReviewPolicy, and permissions with a deny list of
 # command(...), read_file(...), write_file(...), mcp(...) or read_url(...) entries. An allow or ask key is
 # refused: nothing in a review run may grant a tool.
@@ -89,33 +133,41 @@ sys.exit(0 if ok else 1)' "$settings" 2>/dev/null; then
   echo "stub agy: unknown or forbidden settings key" >&2
   exit 2
 fi
+emit() { # the result object: a step_update line, then the result event (the last line)
+  printf '{"event":"step_update","step":{"type":"thinking"}}\n'
+  printf '{"event":"result","result":%s}\n' "$1"
+}
 ok_json() { # response text (JSON-escaped)
-  printf '{"conversation_id":"c1","status":"SUCCESS","response":"%s","error":"","num_turns":1,"usage":{"total_tokens":1234},"denied_actions":[]}\n' "$1"
+  emit "$(printf '{"conversation_id":"c1","status":"SUCCESS","response":"%s","error":"","num_turns":1,"usage":{"total_tokens":1234},"denied_actions":[]}' "$1")"
 }
 case "${STUB_AGY:-ok}" in
   ok) ok_json '### Summary\nstub agy report\nVERDICT: MERGE' ;;
   block) ok_json '### Summary\nstub agy report\nVERDICT: BLOCK' ;;
   needsfixes) ok_json '### Summary\nstub agy report\nVERDICT: NEEDS FIXES' ;;
   noverdict) ok_json '### Summary\nstub agy report' ;;
+  noresult)
+    printf '{"event":"step_update","step":{"type":"thinking"}}\n'
+    printf '{"event":"step_update","step":{"type":"planning"}}\n'
+    ;;
   denied)
-    printf '{"conversation_id":"c1","status":"SUCCESS","response":"","error":"","num_turns":3,"usage":{"total_tokens":900},"denied_actions":[{"action":"run_command","display_name":"Run command"},{"action":"read_file","display_name":"Read file"},{"action":"write_file","display_name":"Write file"}]}\n'
+    emit '{"conversation_id":"c1","status":"SUCCESS","response":"","error":"","num_turns":3,"usage":{"total_tokens":900},"denied_actions":[{"action":"run_command","display_name":"Run command"},{"action":"read_file","display_name":"Read file"},{"action":"write_file","display_name":"Write file"}]}'
     ;;
   auth)
     echo "authentication failed or timed out" >&2
     exit 1
     ;;
   quota)
-    printf '{"conversation_id":"c1","status":"ERROR","response":"","error":"quota exceeded","num_turns":0,"usage":{"total_tokens":0},"denied_actions":[]}\n'
+    emit '{"conversation_id":"c1","status":"ERROR","response":"","error":"quota exceeded","num_turns":0,"usage":{"total_tokens":0},"denied_actions":[]}'
     echo 'AGY_ERROR: {"short_error":"quota exceeded","status":"RESOURCE_EXHAUSTED","retryable":true,"reason":"quota"}' >&2
     exit 1
     ;;
   hung)
-    printf '{"conversation_id":"c1","status":"ERROR","response":"","error":"deadline exceeded","num_turns":0,"usage":{"total_tokens":0},"finished_reason":"print_timeout","denied_actions":[]}\n'
+    emit '{"conversation_id":"c1","status":"ERROR","response":"","error":"deadline exceeded","num_turns":0,"usage":{"total_tokens":0},"finished_reason":"print_timeout","denied_actions":[]}'
     echo 'AGY_ERROR: {"short_error":"deadline exceeded","status":"DEADLINE_EXCEEDED","retryable":true,"reason":"print_timeout"}' >&2
     exit 3
     ;;
   slow)
-    printf '{"conversation_id":"c1","status":"ERROR","response":"PARTIAL-MARKER half a review","error":"deadline exceeded","num_turns":3,"usage":{"total_tokens":5000},"finished_reason":"print_timeout","denied_actions":[]}\n'
+    emit '{"conversation_id":"c1","status":"ERROR","response":"PARTIAL-MARKER half a review","error":"deadline exceeded","num_turns":3,"usage":{"total_tokens":5000},"finished_reason":"print_timeout","denied_actions":[]}'
     echo 'AGY_ERROR: {"short_error":"deadline exceeded","status":"DEADLINE_EXCEEDED","retryable":true,"reason":"print_timeout"}' >&2
     exit 3
     ;;

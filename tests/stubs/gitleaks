@@ -4,7 +4,8 @@
 # Logs the number of NUL bytes in the scanned files as `nuls: <n>`.
 # Exits 1 when a file under <path> has a line holding FAKE-SECRET- without gitleaks:allow, else 0. With
 # --ignore-gitleaks-allow in argv, as the real flag does, markers are ignored: every FAKE-SECRET- line counts.
-# A missing <path> or --config file exits 1, as the real gitleaks does.
+# A missing <path> or --config file exits 1, as the real gitleaks does. Keeps the scanned prompt (<path>/1) as
+# $STUB_LOG/gitleaks.scanned.
 log="${STUB_LOG:-/tmp}/gitleaks.log"
 src=""
 cfg=""
@@ -34,6 +35,7 @@ done
   echo "stub gitleaks: no such config $cfg" >&2
   exit 1
 }
+[[ -f "$src/1" ]] && cp -- "$src/1" "${STUB_LOG:-/tmp}/gitleaks.scanned"
 if [[ $ign == 1 ]] && grep -rq 'FAKE-SECRET-' "$src" 2>/dev/null; then
   echo "stub gitleaks: leak found (markers ignored)" >&2
   exit 1

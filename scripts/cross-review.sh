@@ -628,8 +628,8 @@ else
   build_review "${2:-}"
 fi
 
-# NUL bytes cannot go in a process argument and would let the scanned bytes differ from the sent ones: they are
-# removed first, so what is scanned is what every provider gets.
+# NUL bytes would let the scanned bytes differ from the sent ones (a C string ends at one): they are removed
+# first, so what is scanned is what every provider gets.
 if ! LC_ALL=C tr -d '\000' <"$tmp/prompt.md" >"$tmp/prompt.clean" || ! mv -- "$tmp/prompt.clean" "$tmp/prompt.md"; then
   echo "cross-review: cannot prepare the prompt; not sent" >&2
   exit 1

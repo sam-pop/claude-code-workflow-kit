@@ -116,6 +116,20 @@ metrics: off"
   assert_output --partial "present (.claude/agents/codex-reviewer.md, scripts/codex-review.sh)"
 }
 
+@test "off codex refuses while the retired 1.8 relay is still an active agent, since that relay would still send diffs to OpenAI; nothing moves" {
+  bash scripts/extras.sh on codex >/dev/null
+  mkdir -p .claude/agents
+  echo x >.claude/agents/codex-reviewer.md
+  run bash scripts/extras.sh off codex
+  assert_failure 1
+  assert_output --partial "refused: the retired 1.8 relay .claude/agents/codex-reviewer.md is still active"
+  [[ -f scripts/cross-review-codex.sh && ! -e .claude/optional/cross-review-codex.sh ]]
+  rm .claude/agents/codex-reviewer.md
+  run bash scripts/extras.sh off codex
+  assert_success
+  [[ -f .claude/optional/cross-review-codex.sh && ! -e scripts/cross-review-codex.sh ]]
+}
+
 @test "CLAUDE_PROJECT_DIR (reserved for hooks) is ignored: extras.sh acts on its own repo; KIT_EXTRAS_REPO selects another (item 12)" {
   other="$BATS_TEST_TMPDIR/other"
   mkdir -p "$other/.claude/optional"

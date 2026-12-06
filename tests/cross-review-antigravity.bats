@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # template/.claude/optional/cross-review-antigravity.sh through the seat (scripts/cross-review.sh) with the
 # antigravity extra on and codex off: the exact agy call, what each failure of `agy usage` and of the main run
-# turns into, and the argument cap. agy, gitleaks and uname are stubs (tests/stubs/). The numbered
+# turns into, and the prompt on stdin. agy and gitleaks are stubs (tests/stubs/). The numbered
 # guarantees are the list in docs/rollout.md (Extras, Cross-review seat).
 
 # shellcheck disable=SC2153,SC2016  # KIT and TARGET come from helpers.bash; $-strings are literal commands under test
@@ -19,51 +19,60 @@ setup() {
   git add -A
   git commit -qm "app"
   git update-ref refs/remotes/origin/main HEAD
-  use_stub agy gitleaks uname
+  use_stub agy gitleaks
   echo change >>src/app.txt
 }
 
 seat() { scripts/cross-review.sh "$@" 2>"$BATS_TEST_TMPDIR/seat.err"; } # $output is stdout only; stderr is in seat.err
 agy_calls() { find "$STUB_LOG" -name 'agy.*.argv0' | wc -l | tr -d ' '; }
 codex_calls() { find "$STUB_LOG" -name 'codex.*.argv' | wc -l | tr -d ' '; }
-# The arguments of agy call $1, one per line, with the -p= value replaced by -p=<PROMPT>.
+# The arguments of agy call $1, one per line.
 agy_args() {
   python3 -I -c 'import sys
 for a in open(sys.argv[1], "rb").read().split(b"\0")[:-1]:
-    print("-p=<PROMPT>" if a.startswith(b"-p=") else a.decode())' "$STUB_LOG/agy.$1.argv0"
+    print(a.decode())' "$STUB_LOG/agy.$1.argv0"
 }
 
-@test "exact agy call: -p=<prompt> as one argument, plan mode, sandbox, JSON, an explicit deny rule for every tool action and no allow or ask rule (guarantees 2, 9)" {
+@test "exact agy call: the prompt on stdin as one stream-json message, an empty -p=, plan mode, sandbox, an explicit deny rule for every tool action and no allow or ask rule; no argument holds prompt text (guarantees 2, 9)" {
   run seat high
   assert_success
   run agy_args 1
   assert_output "usage"
   run agy_args 2
-  assert_line --index 0 "-p=<PROMPT>"
-  assert_line --index 1 "--print-timeout"
-  assert_line --index 2 --regexp '^(48[0-9]|49[0-5])s$'
-  assert_line --index 3 "--output-format"
-  assert_line --index 4 "json"
-  assert_line --index 5 "--mode"
-  assert_line --index 6 "plan"
-  assert_line --index 7 "--sandbox"
-  assert_line --index 8 "--effort"
-  assert_line --index 9 "high"
-  assert_line --index 10 "--settings"
-  assert_line --index 11 '{"artifactReviewPolicy":"always-proceed","permissions":{"deny":["command(*)","read_file(*)","write_file(*)","mcp(*)","read_url(*)"]}}'
-  assert_equal "${#lines[@]}" 12
+  assert_line --index 0 "--input-format"
+  assert_line --index 1 "stream-json"
+  assert_line --index 2 "--output-format"
+  assert_line --index 3 "stream-json"
+  assert_line --index 4 "--print-timeout"
+  assert_line --index 5 --regexp '^(48[0-9]|49[0-5])s$'
+  assert_line --index 6 "--mode"
+  assert_line --index 7 "plan"
+  assert_line --index 8 "--sandbox"
+  assert_line --index 9 "--effort"
+  assert_line --index 10 "high"
+  assert_line --index 11 "--settings"
+  assert_line --index 12 '{"artifactReviewPolicy":"always-proceed","permissions":{"deny":["command(*)","read_file(*)","write_file(*)","mcp(*)","read_url(*)"]}}'
+  assert_line --index 13 "-p="
+  assert_equal "${#lines[@]}" 14
   refute_output --partial '"allow"'
   refute_output --partial '"ask"'
+  # the prompt is on stdin and in no argument: neither the opening line nor a line of the diff is in argv
+  run grep -c -a -e 'independent second-opinion reviewer' -e '+change' -e 'BEGIN DIFF' "$STUB_LOG/agy.2.argv0"
+  assert_output 0
+  grep -q 'independent second-opinion reviewer' "$STUB_LOG/agy.2.stdin"
 }
 
-@test "agy starts in an empty directory outside the repository with stdin from /dev/null, and gets the scanned prompt as -p= (guarantee 2)" {
+@test "agy starts in an empty directory outside the repository, and gets the scanned prompt, byte for byte, as the content of one stream-json message on stdin (guarantee 2)" {
   run seat high
   assert_success
   for n in 1 2; do
     [[ "$(cat "$STUB_LOG/agy.$n.cwd")" != "$(pwd -P)" ]]
     assert_equal "$(cat "$STUB_LOG/agy.$n.ls")" "."
-    [[ ! -s "$STUB_LOG/agy.$n.stdin" ]]
   done
+  [[ ! -s "$STUB_LOG/agy.1.stdin" ]]
+  assert_equal "$(wc -l <"$STUB_LOG/agy.2.stdin" | tr -d ' ')" 1
+  # what agy decoded from stdin is the file gitleaks scanned
+  cmp "$STUB_LOG/agy.2.prompt" "$STUB_LOG/gitleaks.scanned"
   head -c 60 "$STUB_LOG/agy.2.prompt" | grep -q "You are an independent second-opinion reviewer"
   grep -q '^+change$' "$STUB_LOG/agy.2.prompt"
   [[ "$(tail -n 1 "$STUB_LOG/agy.2.prompt")" == "=== END DIFF ===" ]]
@@ -158,18 +167,44 @@ for a in open(sys.argv[1], "rb").read().split(b"\0")[:-1]:
   assert_output --partial "unreadable output (exit 0)"
 }
 
-@test "a prompt over the 120000-byte Linux argument cap is not handed over and agy is not called at all (guarantee 1)" {
-  python3 -I -c 'import sys; sys.stdout.write(("x" * 99 + "\n") * 1300)' >src/big.txt
-  run seat high
+@test "a result event is found after step_update events, and a stream with no result event is unreadable output" {
+  STUB_AGY=noresult run seat high
   assert_failure 6
-  assert_output --regexp "- antigravity: unavailable \(prompt [0-9]+ bytes over agy's argument limit \(120000\) on this OS\)"
-  assert_equal "$(agy_calls)" 0
+  assert_output --partial "- antigravity: unavailable, prompt handed over (unreadable output (exit 0))"
 }
 
-@test "off Linux the cap comes from getconf, so a small prompt is handed over" {
-  STUB_UNAME=Darwin run seat high
+@test "a big prompt is not capped by the OS argument limit: 300 KB goes to agy on stdin and the review is reported" {
+  python3 -I -c 'import sys; sys.stdout.write(("x" * 99 + "\n") * 3000)' >src/big.txt
+  run seat high
   assert_success
-  assert_equal "$(agy_calls)" 2
+  assert_line --index 0 --regexp '^## Antigravity review: '
+  [[ $(wc -c <"$STUB_LOG/agy.2.prompt") -gt 290000 ]]
+  cmp "$STUB_LOG/agy.2.prompt" "$STUB_LOG/gitleaks.scanned"
+}
+
+# The seat decodes what it reads with errors="replace", so a Latin-1 byte in a changed file reaches every provider
+# as U+FFFD (valid UTF-8); a prompt that is not valid UTF-8 can only come to an adapter from outside the seat.
+@test "a Latin-1 byte in an untracked text file reaches the prompt as U+FFFD, so the seat still hands Antigravity valid UTF-8" {
+  printf 'caf\351\n' >src/latin1.txt
+  run seat high
+  assert_success
+  python3 -I -c 'import sys; t = open(sys.argv[1], "rb").read().decode("utf-8"); sys.exit(0 if "caf\ufffd" in t else 1)' "$STUB_LOG/agy.2.prompt"
+}
+
+@test "an adapter given a prompt that is not valid UTF-8 reports unavailable, not handed over, and never calls agy" {
+  printf 'review this: caf\351\n' >"$BATS_TEST_TMPDIR/bad.md"
+  mkdir -p "$BATS_TEST_TMPDIR/out" "$BATS_TEST_TMPDIR/empty"
+  run bash -c '
+    put() { printf "%s=%s\n" "$2" "$3" >>"$1/result"; }
+    res() { sed -n "s/^$2=//p" "$1/result" | tail -n 1; }
+    scaled() { echo "$1"; }
+    . scripts/cross-review-antigravity.sh
+    adapter_run "$1" "$2" "$3" 500
+    echo "status=$(res "$3" status) handed=$(res "$3" handed) reason=$(res "$3" reason)"' _ \
+    "$BATS_TEST_TMPDIR/bad.md" "$BATS_TEST_TMPDIR/empty" "$BATS_TEST_TMPDIR/out"
+  assert_success
+  assert_output "status=unavailable handed=no reason=prompt is not valid UTF-8"
+  assert_equal "$(agy_calls)" 0
 }
 
 @test "with codex on as well, fallback runs codex first and does not call agy when codex reports" {

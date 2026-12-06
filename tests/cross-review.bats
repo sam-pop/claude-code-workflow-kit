@@ -968,6 +968,8 @@ regex = '"'CUSTOM-SECRET-[0-9]+'"'
   [[ "${lines[${#lines[@]} - 1]}" == "VERDICT: BLOCK" ]]
   assert_equal "$(grep -Ec '^## (Codex|Antigravity) review: ' <<<"$output")" 2
   cmp "$STUB_LOG/agy.2.prompt" "$STUB_LOG/codex.1.prompt"
+  cmp "$STUB_LOG/agy.2.prompt" "$STUB_LOG/gitleaks.scanned" # what agy decoded from its stdin message is what gitleaks scanned
+  cmp "$STUB_LOG/codex.1.prompt" "$STUB_LOG/gitleaks.scanned"
   assert_equal "$(grep -c '^argv:' "$STUB_LOG/gitleaks.log")" 1
 }
 

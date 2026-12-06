@@ -5,14 +5,20 @@
 # moves it. The seat checks it against the base branch before it runs (docs/rollout.md, Extras,
 # Cross-review seat).
 #
-# The model is agy's default (reported as agy-default/high). The call, from an empty directory with stdin from
-# /dev/null: agy -p=<prompt> --print-timeout <N>s --output-format json --mode plan --sandbox --effort high
-# --settings '{"artifactReviewPolicy":"always-proceed","permissions":{"deny":[...]}}'. The prompt travels only as
-# the -p= argument (agy reads no stdin prompt: `-p -` sends a literal "-"). Every tool is denied in print mode
-# already (no permissions.allow); the settings also carry an explicit deny rule for each action agy knows
+# The model is agy's default (reported as agy-default/high). The call, from an empty directory, with the prompt on
+# stdin: agy --input-format stream-json --output-format stream-json --print-timeout <N>s --mode plan --sandbox
+# --effort high --settings '{"artifactReviewPolicy":"always-proceed","permissions":{"deny":[...]}}' -p= < stdin.jsonl.
+# stdin.jsonl is ONE line, {"event":"user","message":{"content":"<prompt>"}}, written from the prompt file by
+# python3, so the prompt is never in a process argument (another local account could read it with ps), in a
+# shell variable or in a command substitution. -p= must be attached and empty: a detached -p takes the next flag
+# as its value. A prompt that is not valid UTF-8 is not sent (reported unavailable). stdout is NDJSON step_update
+# events ending in {"event":"result","result":{...}}; the inner object has the fields of `--output-format json`
+# (status, response, error, num_turns, usage, finished_reason, denied_actions) and is classified from the last
+# such line. The seat's own size limit (MAX_BYTES) is the only cap on the prompt. Every tool is denied in print
+# mode already (no permissions.allow); the settings also carry an explicit deny rule for each action agy knows
 # (command, read_file, write_file, mcp, read_url; probed on 1.5.25, where `file` and `url` are rejected as
-# unknown). Never add an allow or ask rule here. Before each run `agy usage` (no model call, no repository content) is read for
-# a spent Gemini limit; a failed check never blocks the run.
+# unknown). Never add an allow or ask rule here. Before each run `agy usage` (no model call, no repository
+# content) is read for a spent Gemini limit; a failed check never blocks the run.
 # Facts probed on agy 1.5.25: exit 0 success (also with every tool denied and an empty response), 1 sign-in
 # failure, 2 usage error, 3 print timeout; an MCP server that never connects hangs print mode, and
 # `agy mcp disable` is not honoured there.
@@ -23,28 +29,6 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   echo "cross-review-antigravity.sh is an adapter that scripts/cross-review.sh sources; run scripts/cross-review.sh instead" >&2
   exit 2
 fi
-
-# agy_arg_cap: the most bytes one agy argument may hold on this OS: 120000 on Linux (one argument is limited
-# to 128 KiB), else the smaller of 900000 and the argument space left (ARG_MAX minus the environment and a
-# margin), or 120000 when getconf cannot say.
-agy_arg_cap() {
-  local am envb
-  if [[ "$(uname -s)" == Linux ]]; then
-    echo 120000
-    return 0
-  fi
-  am=$(getconf ARG_MAX 2>/dev/null)
-  envb=$(env | wc -c | tr -d ' ')
-  if [[ "$am" =~ ^[0-9]+$ ]]; then
-    am=$((am - envb - 65536))
-    ((am > 900000)) && am=900000
-    ((am > 0)) && {
-      echo "$am"
-      return 0
-    }
-  fi
-  echo 120000
-}
 
 # agy_usage_read <usage-output-file>: prints key=value lines for the Gemini limits in `agy usage`: exhausted=<name>
 # and exhausted_reset=<latest ISO reset among the limits at 0%>, earliest_reset=<earliest reset of any Gemini
@@ -78,7 +62,7 @@ if spent:
 PY
 }
 
-# agy_classify <result-json> <stderr-file> <exit-code> <limit-s> <report-file> <earliest-reset>: reads what a main
+# agy_classify <stdout-file> <stderr-file> <exit-code> <limit-s> <report-file> <earliest-reset>: reads what a main
 # run left and prints status=, reason= and reset= lines; writes the response to <report-file> only when it reports.
 agy_classify() {
   python3 -I - "$@" <<'PY'
@@ -99,12 +83,14 @@ def done(reason, reset=""):
     sys.exit(0)
 
 
-try:
-    obj = json.loads(stdout)
-except ValueError:
-    obj = None
-if not isinstance(obj, dict):
-    obj = None
+obj = None  # the "result" object of the last {"event":"result","result":{...}} line
+for line in stdout.splitlines():
+    try:
+        ev = json.loads(line)
+    except ValueError:
+        continue
+    if isinstance(ev, dict) and ev.get("event") == "result" and isinstance(ev.get("result"), dict):
+        obj = ev["result"]
 ae = {}
 for line in stderr.splitlines():
     if line.startswith("AGY_ERROR:"):
@@ -163,7 +149,7 @@ PY
 }
 
 adapter_run() {
-  local prompt=$1 empty=$2 out=$3 limit=$4 start=$SECONDS size cap rc rest ptimeout k v earliest="" spent="" spent_reset=""
+  local prompt=$1 empty=$2 out=$3 limit=$4 start=$SECONDS rc rest ptimeout k v earliest="" spent="" spent_reset=""
   local seen=0
   put "$out" title Antigravity
   put "$out" model agy-default
@@ -174,12 +160,23 @@ adapter_run() {
     put "$out" reason "not installed"
     return 0
   fi
-  size=$(wc -c <"$prompt" | tr -d ' ')
-  cap=$(agy_arg_cap)
-  if ((size + 3 > cap)); then
+  # The one stream-json message agy reads on stdin. Strict decoding: a prompt that is not valid UTF-8 would
+  # be changed on the way, so it is not sent (the seat itself only produces valid UTF-8).
+  python3 -I - "$prompt" "$out/stdin.jsonl" <<'PY'
+import json, sys
+try:
+    text = open(sys.argv[1], "rb").read().decode("utf-8", errors="strict")
+except UnicodeDecodeError:
+    sys.exit(3)
+with open(sys.argv[2], "w", encoding="ascii") as f:
+    f.write(json.dumps({"event": "user", "message": {"content": text}}) + "\n")
+PY
+  rc=$?
+  if ((rc != 0)); then
+    rm -f "$out/stdin.jsonl"
     put "$out" status unavailable
     put "$out" handed no
-    put "$out" reason "prompt $size bytes over agy's argument limit ($cap) on this OS"
+    if ((rc == 3)); then put "$out" reason "prompt is not valid UTF-8"; else put "$out" reason "cannot prepare the prompt"; fi
     return 0
   fi
   if ((limit < $(scaled 60))); then
@@ -225,14 +222,11 @@ adapter_run() {
   fi
   ptimeout=$((rest - $(scaled 45)))
   ((ptimeout < 1)) && ptimeout=1
-  {
-    printf 'agy\0-p='
-    cat -- "$prompt"
-    printf '\0'
-    printf '%s\0' --print-timeout "${ptimeout}s" --output-format json --mode plan --sandbox --effort high \
-      --settings '{"artifactReviewPolicy":"always-proceed","permissions":{"deny":["command(*)","read_file(*)","write_file(*)","mcp(*)","read_url(*)"]}}'
-  } >"$out/argv.z"
-  run_limited "$rest" "$empty" /dev/null "$out/stdout" "$out/stderr" "$out/argv.z"
+  printf '%s\0' agy --input-format stream-json --output-format stream-json --print-timeout "${ptimeout}s" --mode plan \
+    --sandbox --effort high \
+    --settings '{"artifactReviewPolicy":"always-proceed","permissions":{"deny":["command(*)","read_file(*)","write_file(*)","mcp(*)","read_url(*)"]}}' \
+    -p= >"$out/argv.z"
+  run_limited "$rest" "$empty" "$out/stdin.jsonl" "$out/stdout" "$out/stderr" "$out/argv.z"
   rc=$?
   put "$out" handed yes
   agy_classify "$out/stdout" "$out/stderr" "$rc" "$rest" "$out/report.md" "$earliest" >"$out/class"

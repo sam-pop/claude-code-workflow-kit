@@ -1,4 +1,0 @@
-#!/usr/bin/env bash
-# Stub of uname for tests: prints $STUB_UNAME (default Linux) whatever the arguments, so the Antigravity
-# adapter's per-OS argument cap can be tested on any host.
-echo "${STUB_UNAME:-Linux}"
