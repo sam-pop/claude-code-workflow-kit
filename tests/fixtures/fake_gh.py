@@ -483,7 +483,7 @@ def rest(s, method, path, body):
             rows = items
             if what == "issues":
                 rows = [i for i in items if query.get("creator") in (None, i["user"]["login"])
-                        and (not query.get("since") or i["created_at"] >= query["since"])]
+                        and (not query.get("since") or i.get("updated_at", i["created_at"]) >= query["since"])]  # GitHub: since= is updated time
             return paged(rows, query)
         return create_rest(s, slug, what, items, body or {})
 

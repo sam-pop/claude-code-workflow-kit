@@ -2010,6 +2010,11 @@ def _since(started):
     return t.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _norm_body(text):
+    """An issue body as GitHub may hand it back: CRLF line endings, trailing whitespace trimmed."""
+    return (text or "").replace("\r\n", "\n").rstrip()
+
+
 def _import_row(gh, cfg, w, st, row):
     slug, key = cfg["repo"], row["key"]
     rs = st.rows.setdefault(key, {})
@@ -2023,9 +2028,13 @@ def _import_row(gh, cfg, w, st, row):
         marker = MARKER % (key, rs["nonce"])
 
         def find():
-            query = "%s?state=all&since=%s&per_page=100" % (path, _since(rs["create_started"]))
-            hits = [i for i in gh.rest_all(query) if (i.get("body") or "").rstrip().endswith(marker)
-                    and isinstance(i.get("number"), int)]
+            # since= filters on update time, so an older issue edited to carry the marker is listed too: only an
+            # issue created inside the window, whose body is exactly the one sent, counts; of several, the oldest.
+            since = _since(rs["create_started"])
+            query = "%s?state=all&since=%s&per_page=100" % (path, since)
+            hits = [i for i in gh.rest_all(query) if isinstance(i.get("number"), int)
+                    and isinstance(i.get("created_at"), str) and i["created_at"] >= since
+                    and _norm_body(i.get("body")) == _norm_body(body["body"])]
             return min(hits, key=lambda i: i["number"]) if hits else None
 
         text = row["body"].rstrip()

@@ -505,6 +505,28 @@ print(sorted(r["number"] for r in st["rows"].values()))' "$DATA/import.state.jso
   assert_output 4
 }
 
+@test "import: an older issue edited to end with the marker is never taken for the lost one" {
+  board_ready
+  extract_ok
+  STUB_GH_FAIL='createIssue:2:502:applied,listIssues:1+:502' run "$RM" adopt import --apply
+  assert_failure 1
+  # someone edits an issue they opened long ago (lower number, old created_at) to end with the body import sent;
+  # the since= filter matches on update time, so GitHub still lists it
+  gh_edit 'items = s["issues"]["acme/widgets"]
+ours = items[-1]
+old = dict(ours, number=0, id=4999, node_id="I_old", html_url=ours["html_url"] + "0", title="old", created_at="2020-01-01T00:00:00Z", updated_at="2999-01-01T00:00:00Z", user={"login": "someone-else"})
+items.insert(0, old)'
+  export STUB_GH_FAIL=
+  run "$RM" adopt import --apply
+  assert_success
+  run python3 -I -c 'import json, sys
+st = json.load(open(sys.argv[1]))
+print(sorted(r["node_id"] for r in st["rows"].values()))' "$DATA/import.state.json"
+  refute_output --partial "I_old"
+  run calls '"op":"createIssue"'
+  assert_output 4
+}
+
 @test "import: a marker that is only quoted inside a body, not ending it, does not count" {
   board_ready
   extract_ok
