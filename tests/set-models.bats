@@ -33,11 +33,12 @@ field() { awk -v k="$2:" 'NR>1 && /^---/ {exit} $1==k {print $2}' ".claude/agent
   done
 }
 
-@test "--cross exits 2 and points at extras.sh on codex; no codex-reviewer file moves" {
+@test "--cross exits 2 and points at extras.sh on codex or on antigravity; no adapter moves" {
   run scripts/set-models.sh standard --cross
   assert_failure 2
-  assert_output --partial "cross-model review: scripts/extras.sh on codex"
-  [[ -f .claude/optional/codex-reviewer.md && ! -e .claude/agents/codex-reviewer.md ]]
+  assert_output --partial "cross-model review: scripts/extras.sh on codex or on antigravity"
+  [[ -f .claude/optional/cross-review-codex.sh && ! -e scripts/cross-review-codex.sh ]]
+  [[ -f .claude/optional/cross-review-antigravity.sh && ! -e scripts/cross-review-antigravity.sh ]]
 }
 
 @test "the dormant copy refuses to run: the profiles extra is off (exit 1)" {

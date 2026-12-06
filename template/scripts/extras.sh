@@ -2,12 +2,14 @@
 # Switch the kit's opt-in extras on and off, and say which are on.
 # Usage: scripts/extras.sh <status | on <name> | off <name>>
 #   status   one line per extra (<name>: on | off | not installed), then a warn: line for each
-#            extra with a copy in both places, codex on without the codex CLI, and CODEX_API_KEY in
-#            a workflow
+#            extra with a copy in both places, codex on without the codex CLI, antigravity on without
+#            the agy CLI, the retired 1.8 relay (.claude/agents/codex-reviewer.md, scripts/codex-review.sh)
+#            still there, and CODEX_API_KEY in a workflow
 #   on, off  move the extra's file between .claude/optional/ (off) and its active path (on:
 #            .claude/agents/<file>.md, scripts/<file>.sh)
 # Extras (docs/rollout.md, Extras), one file each:
-#   codex          .claude/agents/codex-reviewer.md
+#   codex          scripts/cross-review-codex.sh
+#   antigravity    scripts/cross-review-antigravity.sh
 #   profiles       scripts/set-models.sh
 #   verify-review  scripts/verify-review.sh
 #   metrics        scripts/review-stats.sh
@@ -21,7 +23,7 @@
 # Exit codes: 0 ok (status: no warnings), 1 refused or failed (status: warnings), 2 usage or unknown extra.
 set -uo pipefail
 cd "${KIT_EXTRAS_REPO:-$(dirname "$0")/..}" || exit 1
-EXTRAS="codex profiles verify-review metrics"
+EXTRAS="codex antigravity profiles verify-review metrics"
 
 usage() {
   sed -n '3p' "$0" | sed 's/^# //' >&2
@@ -32,7 +34,8 @@ usage() {
 # The extra's file.
 file_of() {
   case "$1" in
-    codex) echo codex-reviewer.md ;;
+    codex) echo cross-review-codex.sh ;;
+    antigravity) echo cross-review-antigravity.sh ;;
     profiles) echo set-models.sh ;;
     verify-review) echo verify-review.sh ;;
     metrics) echo review-stats.sh ;;
@@ -112,6 +115,10 @@ switch() { # on|off name
     echo "$x was already $want"
   fi
   echo "$x: $want. Record it in docs/decisions.md."
+  if [[ "$want" == on && "$x" == antigravity ]]; then
+    command -v agy >/dev/null || echo "warn: the agy CLI is not installed (install Antigravity, then sign in once with agy)"
+    echo "Antigravity sees the plan text, each High-risk diff and the release range, which leave for Google. Sign in once with \`agy\`; a run that reports startup hung means an MCP server is not connecting (\`agy mcp list\`). Not available on Review-only."
+  fi
   if [[ "$want" == on && "$x" == codex ]]; then
     command -v codex >/dev/null || echo "warn: Codex CLI not installed (see https://learn.chatgpt.com/docs/non-interactive-mode)"
     echo "Codex sees each High-risk diff and the release range, which leave for OpenAI. On client work, get the client's OK first and record it. Not available on Review-only."
@@ -120,7 +127,7 @@ switch() { # on|off name
 }
 
 status() {
-  local x f st n=0
+  local x f st old n=0
   for x in $EXTRAS; do
     f=$(file_of "$x")
     st=$(where "$f")
@@ -137,8 +144,20 @@ status() {
       n=$((n + 1))
     fi
   done
-  if [[ $(where codex-reviewer.md) != off && $(where codex-reviewer.md) != none ]] && ! command -v codex >/dev/null; then
+  if [[ $(where "$(file_of codex)") != off && $(where "$(file_of codex)") != none ]] && ! command -v codex >/dev/null; then
     echo "warn: codex is on but the codex CLI is not installed"
+    n=$((n + 1))
+  fi
+  if [[ $(where "$(file_of antigravity)") != off && $(where "$(file_of antigravity)") != none ]] && ! command -v agy >/dev/null; then
+    echo "warn: antigravity is on but the agy CLI is not installed"
+    n=$((n + 1))
+  fi
+  old=""
+  for f in .claude/agents/codex-reviewer.md scripts/codex-review.sh; do
+    there "$f" && old="${old:+$old, }$f"
+  done
+  if [[ -n "$old" ]]; then
+    echo "warn: retired 1.8 cross-review relay still present ($old): the cross-reviewer replaces it; delete them (CHANGELOG 1.9)"
     n=$((n + 1))
   fi
   if compgen -G ".github/workflows/*.y*ml" >/dev/null && grep -lE 'CODEX_API_KEY' .github/workflows/*.y*ml >/dev/null 2>&1; then

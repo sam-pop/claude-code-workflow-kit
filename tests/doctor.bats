@@ -111,6 +111,14 @@ fails() { grep -c '^FAIL:' <<<"$output" || true; }
   assert_output --partial "warn: CODEX_API_KEY in .github/workflows"
 }
 
+@test "warns when antigravity is on but the agy CLI is missing (via extras.sh status)" {
+  tailor
+  extras_on antigravity
+  path_without agy
+  run bash scripts/doctor.sh
+  assert_output --partial "warn: antigravity is on but the agy CLI is not installed"
+}
+
 @test "warns on unmerged .kit files and an unfinished kit-upgrade.md" {
   tailor
   echo x >CLAUDE.md.kit

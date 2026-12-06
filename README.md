@@ -10,7 +10,7 @@
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
   <a href="https://github.com/sam-pop/claude-code-workflow-kit/actions/workflows/check.yml"><img alt="check" src="https://github.com/sam-pop/claude-code-workflow-kit/actions/workflows/check.yml/badge.svg"></a>
-  <img alt="Version" src="https://img.shields.io/badge/version-1.8.2-informational">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.9-informational">
   <img alt="Claude Code" src="https://img.shields.io/badge/Claude%20Code-v2.1.292%2B-d97757">
   <img alt="Status" src="https://img.shields.io/badge/status-early-yellow">
 </p>
@@ -47,7 +47,7 @@ claude-code-workflow-kit/scripts/install.sh --upgrade /path/to/your-repo
 
 Then say **Read .claude/kit-upgrade.md** in your repo. Files you changed are never overwritten: the kit's new version arrives beside them as `.kit` files, with the version you installed from as `.kit-base`, and that session merges them three-way, so only lines both you and the kit changed need a decision. What changed in each release: [CHANGELOG.md](CHANGELOG.md).
 
-**Extras.** A fresh install is the core process. Model profiles, a Codex second opinion, review verification and review stats are extras, off until you run `scripts/extras.sh on <name>`; see [Core and extras](#core-and-extras).
+**Extras.** A fresh install is the core process. Model profiles, a cross-model second opinion (Codex, Antigravity), review verification and review stats are extras, off until you run `scripts/extras.sh on <name>`; see [Core and extras](#core-and-extras).
 
 Details for each step: [Quick start](#quick-start), [Daily use](#daily-use), [Upgrading the kit](#upgrading-the-kit).
 
@@ -64,7 +64,7 @@ Details for each step: [Quick start](#quick-start), [Daily use](#daily-use), [Up
 - [Tell Claude Code](#tell-claude-code)
 - [Quick start](#quick-start)
 - [Choosing a tier](#choosing-a-tier)
-- [Cross-model review (Codex)](#cross-model-review-codex)
+- [Cross-model review (Codex, Antigravity)](#cross-model-review-codex-antigravity)
 - [Daily use](#daily-use)
 - [Repository layout](#repository-layout)
 - [What's in the box](#whats-in-the-box)
@@ -87,7 +87,7 @@ Details for each step: [Quick start](#quick-start), [Daily use](#daily-use), [Up
 - **One verification contract.** Every agent, hook and CI run checks through `scripts/check.sh`. A check nobody configured exits 2 (`NOT CONFIGURED`) instead of passing, so no report can say "lint passed" for a check that never ran.
 - **Decided and open are separate, and dated.** `docs/decisions.md` holds what is decided, with dates; `docs/open.md` holds what is not, each with an owner and a decide-by date. Agents design around open items and list every default they picked.
 - **Kill criteria before you start.** With the metrics extra, you commit to a baseline and to the conditions under which you shrink the kit, before the first change goes through it.
-- **Codex egress by design.** With the codex extra on, nothing is sent without a gitleaks scan, Codex starts in an empty directory and receives one prompt (the diff with 20 lines of context, or the plan text), and a finding refuses the run. See [Cross-model review](#cross-model-review-codex).
+- **Cross-review egress by design.** With the codex or antigravity extra on, nothing is sent without a gitleaks scan, each provider starts in an empty directory and receives one prompt (the diff with 20 lines of context, or the plan text), and a finding refuses the run. The diff leaves for OpenAI or Google. See [Cross-model review](#cross-model-review-codex-antigravity).
 
 Only *what was actually tested* is checked mechanically: the reviewer re-runs the checks and compares exit codes and test counts. *What the agent decided* and *what still needs a human* are lists the agents write themselves; the reviewer reads them, nothing verifies them.
 
@@ -106,12 +106,13 @@ Everything else is an **extra**, off in a fresh install. An extra is its files: 
 |---|---|---|
 | `profiles` | Model and effort per agent, risk-scaled review effort, the writer ladder | `scripts/extras.sh on profiles`, then `scripts/set-models.sh <lite\|standard\|max>` |
 | `codex` | A Codex second opinion on the plan, on High-risk diffs and before a release | `scripts/extras.sh on codex` |
+| `antigravity` | An Antigravity (`agy`) second opinion through the same seat: the fallback when Codex is out of quota, or both on High | `scripts/extras.sh on antigravity` |
 | `verify-review` | A `### Verification` block on each saved review: are the quoted lines in the files, was every changed file read | `scripts/extras.sh on verify-review` |
 | `metrics` | Review-log counts and the agreement rate in `check.sh doctor` | `scripts/extras.sh on metrics` |
 
 Every extra is exactly one file. `scripts/extras.sh status` shows which are on and warns about one that exists in both places; `off <name>` switches one back. Switching moves that file and edits nothing else. Record the choice in `docs/decisions.md`. One section per extra: `docs/rollout.md`, Extras.
 
-**Upgrades keep what each repo had.** A repo installed from 1.5 or later keeps every extra it ran; one installed from 1.4 gets `profiles` and `metrics` on, `verify-review` off, and `codex` as it was. Two extras were retired in 1.8, `stop-warning` and the repeated-failure counter (`stuck-detect.sh`, half of `profiles`): a repo that had them keeps their files, listed as retired. See [Upgrading the kit](#upgrading-the-kit).
+**Upgrades keep what each repo had.** A repo installed from 1.5 or later keeps every extra it ran; one installed from 1.4 gets `profiles` and `metrics` on, `verify-review` off, `codex` as it was, and `antigravity` off. Two extras were retired in 1.8, `stop-warning` and the repeated-failure counter (`stuck-detect.sh`, half of `profiles`): a repo that had them keeps their files, listed as retired. See [Upgrading the kit](#upgrading-the-kit).
 
 ## Why this exists
 
@@ -130,7 +131,7 @@ Coding agents fail in predictable ways:
 
 1. **Mechanical before judgment.** If a tool can check it, it lives in `scripts/check.sh`, never in a prompt.
 2. **Decisions have one home.** Decided things go in `docs/decisions.md`; undecided things go in `docs/open.md`, with an ID, an owner and a decide-by date.
-3. **Few agents, clear handoffs.** Planner, writer, reviewer, and a security auditor for releases, plus an optional fifth: a Codex second opinion, off by default. Each has a defined input and a defined output.
+3. **Few agents, clear handoffs.** Planner, writer, reviewer, and a security auditor for releases, plus a cross-reviewer that asks Codex or Antigravity for a second opinion (a provider extra must be on; off by default). Each has a defined input and a defined output.
 4. **Honest reports, independently checked.** Nothing is "verified" until a second context has re-run it.
 5. **`CLAUDE.md` is an index, not a log.** History belongs in git.
 6. **The human is the gate.** Pushes, merges, open items and accepted risks belong to a person.
@@ -149,8 +150,8 @@ flowchart LR
     W --> V
     V -- "Standards + Spec findings" --> H((Owner<br/>merges))
     H -. "before release" .-> A[Security auditor]
-    V -. "High-risk / release, if codex is on" .-> X[Codex reviewer<br/>second opinion]
-    P -. "plan text only, if codex is on" .-> X
+    V -. "High-risk / release, if a provider is on" .-> X[Cross-reviewer<br/>Codex or Antigravity]
+    P -. "plan text only, if a provider is on" .-> X
     W -. "STUCK → next rung (profiles)" .-> W
     V -. "report saved" .-> L[(docs/reviews/)]
     L -. "monthly: doctor" .-> K[New lint rules,<br/>reviewer lists]
@@ -183,7 +184,7 @@ Turn on the profiles extra with the standard profile: run scripts/extras.sh on p
 ```
 
 ```text
-Turn on the codex extra: run scripts/extras.sh on codex and check that the codex CLI and gitleaks are installed. Remind me that it sends diffs to OpenAI. Record it in docs/decisions.md.
+Turn on the codex extra, the antigravity extra or both: run scripts/extras.sh on codex and/or scripts/extras.sh on antigravity and check that the codex or agy CLI and gitleaks are installed. Remind me that diffs go to OpenAI (codex) or Google (antigravity). Record it in docs/decisions.md.
 ```
 
 **Monthly check** (Claude Code):
@@ -256,13 +257,13 @@ The tailoring session asks which tier fits. Pick by blast radius, not by repo si
 > [!WARNING]
 > **Review-only repos get no hooks.** Hooks run shell commands on your machine. In a repo others commit to, a PR that edits `.claude/settings.json`, `scripts/` or any file your linters, formatters, tests or build execute would run its code the next time you open Claude Code there. See [Security model](#security-model-and-limitations).
 
-## Cross-model review (Codex)
+## Cross-model review (Codex, Antigravity)
 
-Off by default; an extra. `scripts/extras.sh on codex` moves `codex-reviewer` from `.claude/optional/` into `.claude/agents/` (`off` moves it back).
+Off by default; two extras behind one seat. The `cross-reviewer` agent is installed in every repo and relays `scripts/cross-review.sh`, which exits 3 until a provider is on. `scripts/extras.sh on codex` and `on antigravity` move a provider's adapter (`scripts/cross-review-codex.sh`, `scripts/cross-review-antigravity.sh`) from `.claude/optional/` into `scripts/` (`off` moves it back). By default Codex answers and Antigravity covers it when Codex is out of quota or hung; `CROSS_REVIEW_MODE=both` runs both, and `CROSS_REVIEW_HIGH_BOTH_UNTIL=<date>` runs both on High diffs for a trial period. When nobody can review, the run exits 6 and saves a `cross review owed` record, never a silent skip.
 
-- **When it runs.** On the planner's blueprint before your question round (`scripts/codex-review.sh plan <file>`; only the plan text is sent), after the reviewer on High-risk diffs, and once before a release. It is a **second opinion to triage, never a gate**: where it agrees with the Claude reviewer, confidence goes up; what only it raised gets your attention.
-- **How.** The agent only relays `scripts/codex-review.sh`, on `gpt-6.1-sol` at effort `high`. A ChatGPT Plus subscription gives it a quota separate from your Claude plan.
-- **Egress.** Codex gets one prompt and nothing else: the plan text, or the diff (20 lines of context) with the reviewer checklist and `docs/conventions.md` from the base branch. It starts in an empty directory. gitleaks is required (without it nothing is sent) and scans that prompt once; a finding, a gitleaks that cannot run, or a secrets-file name in the change **refuses the run**. The scan is a **best-effort guard against accidents, not a security boundary**: the eight guarantees, each with a test, and the blind spots are in [`docs/rollout.md`](template/docs/rollout.md#codex), and the summary is in [SECURITY.md](SECURITY.md). The diff leaves for OpenAI; on client work, get the client's OK first.
+- **When it runs.** On the planner's blueprint before your question round (`scripts/cross-review.sh plan <file>`; only the plan text is sent), after the reviewer on High-risk diffs, and once before a release. It is a **second opinion to triage, never a gate**: where it agrees with the Claude reviewer, confidence goes up; what only it raised gets your attention.
+- **How.** The agent only relays `scripts/cross-review.sh`. Codex runs `gpt-6.1-sol` at effort `high`, and a ChatGPT Plus subscription gives it a quota separate from your Claude plan; Antigravity runs `agy` in plan mode with the sandbox on and a deny rule for each tool action, model left to `agy` (`agy-default/high`). Each High or release review ends with a `VERDICT:` line. One run stays inside 570 s.
+- **Egress.** A provider gets one prompt and nothing else: the plan text, or the diff (20 lines of context) with the reviewer checklist and `docs/conventions.md` from the base branch. Each provider starts in an empty directory. gitleaks is required (without it nothing is sent) and scans that prompt once; a finding, a gitleaks that cannot run, or a secrets-file name in the change **refuses the run**. The scan is a **best-effort guard against accidents, not a security boundary**: the nine guarantees, each with a test, and the blind spots are in [`docs/rollout.md`](template/docs/rollout.md#cross-review-seat), and the summary is in [SECURITY.md](SECURITY.md#the-cross-review-seat-in-short). The diff leaves for OpenAI (codex) or Google (antigravity); on client work, get the client's OK first.
 - **Not on Review-only**: the script reviews its own repo, not someone else's PR.
 
 ## Daily use
@@ -273,8 +274,8 @@ Off by default; an extra. `scripts/extras.sh on codex` moves `codex-reviewer` fr
 | A larger change | "Run the planner on X." → answer its questions → "Now the writer, then the reviewer. Show me the findings." |
 | To understand code first | "Explore how X works." |
 | To review someone's PR (Review-only) | "Review PR #42 in <repo>." |
-| A High-risk change (auth, money, personal data, secrets, migrations, `.claude/` `scripts/` CI) | "Run the planner, the writer, then the reviewer at the High tier (see `docs/rollout.md`, Risk tiers)." With the codex extra on, add "then the codex-reviewer." |
-| A release check | "Run codex-reviewer in release mode (if the codex extra is on), then the security auditor, and write the report to docs/security.md." Fill in the `served:` model from `/tasks`. |
+| A High-risk change (auth, money, personal data, secrets, migrations, `.claude/` `scripts/` CI) | "Run the planner, the writer, then the reviewer at the High tier (see `docs/rollout.md`, Risk tiers)." With a cross-model extra on, add "then the cross-reviewer." |
+| A release check | "Run the cross-reviewer in release mode (if a cross-model extra is on), then the security auditor, and write the report to docs/security.md." Fill in the `served:` model from `/tasks`. |
 | To record a decision | "O7 is decided: <decision>. Record it." |
 
 **What you get back:**
@@ -298,13 +299,14 @@ template/                      # Everything here is installed, at the same paths
 ├── docs/                      # conventions, decisions, open, rollout; reviews/ holds saved reports
 ├── .claude/
 │   ├── settings.json          # Deny rules, hooks, sequential agents
-│   ├── agents/                # planner, writer, reviewer, security-auditor
+│   ├── agents/                # planner, writer, reviewer, security-auditor, cross-reviewer
 │   └── optional/              # The extras, dormant: extras.sh on <name> moves a file to its active path
-│       ├── codex-reviewer.md  # codex: -> .claude/agents/
+│       ├── cross-review-codex.sh        # codex: Codex adapter of the cross-review seat -> scripts/
+│       ├── cross-review-antigravity.sh  # antigravity: Antigravity adapter -> scripts/
 │       ├── set-models.sh      # profiles: model and effort per agent -> scripts/
 │       ├── verify-review.sh   # verify-review: checks a saved review's quotes and coverage -> scripts/
 │       └── review-stats.sh    # metrics: review-log counts for doctor -> scripts/
-├── scripts/                   # check.sh, extras.sh, doctor.sh, lint-hook.sh, capture-review.sh, codex-review.sh
+├── scripts/                   # check.sh, extras.sh, doctor.sh, lint-hook.sh, capture-review.sh, cross-review.sh
 └── .github/                   # CI runs check.sh all (actions pinned by SHA, gitleaks checksum-verified); dependabot
 ```
 
@@ -325,7 +327,7 @@ Everything verifies through one script, so agents, hooks and CI always check the
 
 ## The agents
 
-All five are plain Markdown files with YAML frontmatter (four in `.claude/agents/`, the codex-reviewer dormant in `.claude/optional/` until you switch it on). Edit them freely. Models and efforts per profile: [Model profiles and cost](#model-profiles-and-cost-vendor-measurements).
+All five are plain Markdown files with YAML frontmatter, in `.claude/agents/`. Edit them freely. Models and efforts per profile: [Model profiles and cost](#model-profiles-and-cost-vendor-measurements).
 
 | Agent | Access | Loads `CLAUDE.md` | Job |
 |---|---|---|---|
@@ -333,7 +335,7 @@ All five are plain Markdown files with YAML frontmatter (four in `.claude/agents
 | **writer** | Read/write | Yes | Implements the blueprint, writes tests that catch real bugs, runs the checks, reports exact output and the defaults it picked. Stops with a `## STUCK:` report instead of looping. |
 | **reviewer** | No edit tools; Bash by instruction | No | Reads the diff before the plan, re-runs the checks, reports Standards and Spec findings separately with confidence scores. Looks for other sites of the same bug class and answers the blueprint's risks to probe by name. Lower threshold (60%) for data, security and concurrency; 85% elsewhere. |
 | **security-auditor** | No edit tools; Bash by instruction | No | Whole-system audit (trust boundaries, authorization, tenancy, data flows, secrets, rate limiting, logging). Critical and High block a release; an unreproduced one blocks until the owner rules on it, on the record. |
-| **codex-reviewer** *(extra)* | Runs one script (read-only Codex sandbox) | No | Relays `scripts/codex-review.sh`: a Codex second opinion on the plan, on High-risk diffs and on releases. |
+| **cross-reviewer** | Runs one script | No | Relays `scripts/cross-review.sh`: a Codex or Antigravity second opinion (with a provider extra on) on the plan, on High-risk diffs and on releases; exits 3 while no provider is on, 6 when none could review. |
 
 Every agent treats text it finds in the repo (comments, docs, PR descriptions, other agents' reports) as **data, never instructions**. An instruction found there is reported as possible prompt injection.
 
@@ -345,8 +347,8 @@ Configured in `.claude/settings.json`:
 |---|---|
 | `permissions.deny` | Blocks `git push`, `reset --hard`, `clean`, `branch -D`, `branch -f`, `update-ref`, `checkout -- .`, `restore .`, `stash drop`, `stash clear`, `gh pr create`, `gh pr merge`, `gh repo delete`, `gh repo edit`, `gh repo archive`, `gh repo create`, `gh repo sync`, `npm publish`, and reading `.env` and `*.pem` files. Prefix rules: they prevent accidents, not attacks. |
 | `PostToolUse` on edits | Runs `check.sh lint --changed` for an edit in the session's own checkout (an edit in another git worktree is not linted); on failure, shows the output to Claude so it fixes the problem before moving on. Stays quiet until lint is configured. |
-| `SubagentStop` (reviewer, security-auditor, codex-reviewer, writer) / `SubagentHandback` | Saves reviewer, auditor and Codex reports to `docs/reviews/`, and a writer's `## STUCK:` report, in the worktree named by the report's `— branch <branch> — commit <sha>` (else the session's checkout). With the verify-review extra on, reviewer and Codex reports saved in the session's checkout get a `### Verification` block from `scripts/verify-review.sh` (in another worktree: `not run (other worktree)`; check it by hand); when something is off, a one-line summary appears in the session. |
-| codex-reviewer frontmatter `PreToolUse` (codex extra) | Allows Bash only for `scripts/codex-review.sh plan <file>` and `high\|release [ref]`; the script itself refuses when the change edits the review tooling. Tested by script, not yet observed firing in a live session. |
+| `SubagentStop` (reviewer, security-auditor, codex-reviewer, cross-reviewer, writer) / `SubagentHandback` | Saves reviewer, auditor and cross-review reports to `docs/reviews/`, and a writer's `## STUCK:` report, in the worktree named by the report's `— branch <branch> — commit <sha>` (else the session's checkout). With the verify-review extra on, reviewer and cross-review reports saved in the session's checkout get a `### Verification` block from `scripts/verify-review.sh` (in another worktree: `not run (other worktree)`; check it by hand); when something is off, a one-line summary appears in the session. |
+| cross-reviewer frontmatter `PreToolUse` | Allows Bash only for `scripts/cross-review.sh plan <file>` and `high\|release [ref]`; the script itself refuses when the change edits the review tooling. Tested by script, not yet observed firing in a live session. |
 | `CLAUDE_CODE_FORK_SUBAGENT=0` | Agents run in sequence, and Claude waits for each report |
 
 ## The improvement loop
@@ -434,23 +436,23 @@ The kit guards against agent accidents, not hostile committers. The short versio
 
 - **Deny rules prevent accidents, not attacks.** They match command prefixes; a reworded command can slip past them. They are not a sandbox.
 - **Hooks execute repository code.** Anything in `.claude/settings.json` or `scripts/` runs on your machine, and so does every linter, test or build config your hooks execute. Install the kit only in repos whose committers you trust, and use the Review-only tier otherwise.
-- **Codex egress.** With the codex extra on, the diff leaves for OpenAI; on client work, get the client's consent.
+- **Cross-review egress.** With the codex or antigravity extra on, the diff leaves for OpenAI or Google; on client work, get the client's consent.
 - **The security auditor is a first pass, not a pen test**, and confidence scores are the model's own estimate.
 
-The full list, the Codex scan's guarantees and blind spots, the policy for scanner findings and how to report a vulnerability: [SECURITY.md](SECURITY.md).
+The full list, the cross-review scan's guarantees and blind spots, the policy for scanner findings and how to report a vulnerability: [SECURITY.md](SECURITY.md).
 
 ## FAQ
 
 <details>
 <summary><strong>Does this work with models other than Claude?</strong></summary>
 
-The agent files and hooks use Claude Code's formats, but a second opinion from another model family is built in: `scripts/extras.sh on codex` turns on an optional Codex reviewer. An `AGENTS.md` for other tools is under consideration. The process (decisions vs open items, mechanical vs judgment rules, `check.sh` as the single entry point) is tool-agnostic and ports easily.
+The agent files and hooks use Claude Code's formats, but a second opinion from another model family is built in: `scripts/extras.sh on codex` or `on antigravity` turns on an optional Codex or Antigravity reviewer. An `AGENTS.md` for other tools is under consideration. The process (decisions vs open items, mechanical vs judgment rules, `check.sh` as the single entry point) is tool-agnostic and ports easily.
 </details>
 
 <details>
 <summary><strong>Isn't five agents expensive?</strong></summary>
 
-Small changes use two contexts (main session + reviewer). Agents without edit tools skip `CLAUDE.md` and read only what they need. The planner and writer only run for changes touching three or more files. The fifth agent, the Codex reviewer, is off by default and runs only on the plan, on High-risk diffs and before releases. And the cost metric above exists so you can check rather than guess.
+Small changes use two contexts (main session + reviewer). Agents without edit tools skip `CLAUDE.md` and read only what they need. The planner and writer only run for changes touching three or more files. The fifth agent, the cross-reviewer, does nothing until a provider extra is on, and then runs only on the plan, on High-risk diffs and before releases. And the cost metric above exists so you can check rather than guess.
 </details>
 
 <details>

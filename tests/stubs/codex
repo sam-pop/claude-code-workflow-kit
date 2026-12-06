@@ -1,12 +1,22 @@
 #!/usr/bin/env bash
-# Stub of the Codex CLI for tests. Logs argv, the stdin prompt and a listing of the -C directory to
-# $STUB_LOG; refuses like the real CLI outside a git repo unless --skip-git-repo-check is given;
-# writes a short report to the -o file.
-#   STUB_CODEX_RC=<n>   exit with n after logging (no report)
+# Stub of the Codex CLI for tests. Logs argv, the stdin prompt, the working directory and a listing of the
+# -C directory to $STUB_LOG; refuses like the real CLI outside a git repo unless --skip-git-repo-check is
+# given; writes a short report to the -o file.
+#   STUB_CODEX_RC=<n>        exit with n after logging (no report); stderr is $STUB_CODEX_ERR, else a default line
+#   STUB_CODEX_ERR=<text>    the stderr text for STUB_CODEX_RC
+#   STUB_CODEX_EMPTY=1       exit 0 with an empty report
+#   STUB_CODEX_SLEEP=<s>     hang: start a child `sleep s` (its pid in codex.child.pid) and wait for it
+#   STUB_CODEX_DELAY=<s>     sleep s seconds before answering (then the other switches apply)
+#   STUB_CODEX_LEAVE=<s>     answer normally, but leave a backgrounded `sleep s` in the process group
+#                            (its pid in codex.leftover.pid) when the main process exits 0
+#   STUB_CODEX_VERDICT=<v>   last line of a review report (not a plan review): MERGE (default), BLOCK,
+#                            "NEEDS FIXES", none (no verdict line) or bold (**VERDICT: BLOCK**)
 log="${STUB_LOG:-/tmp}/codex"
 n=1
 while [[ -e "$log.$n.argv" ]]; do n=$((n + 1)); done
 printf '%s\n' "$@" >"$log.$n.argv"
+pwd -P >"$log.$n.cwd"
+echo $$ >"$log.$n.pid"
 cat >"$log.$n.prompt"
 out=""
 dir=""
@@ -27,8 +37,30 @@ if [[ $skip == 0 ]] && ! (cd "$dir" && git rev-parse --git-dir >/dev/null 2>&1);
   exit 1
 fi
 (cd "$dir" && find . -print | sort) >"$log.$n.ls"
+if [[ -n "${STUB_CODEX_SLEEP:-}" ]]; then
+  sleep "$STUB_CODEX_SLEEP" &
+  echo $! >"$log.child.pid"
+  wait
+  exit 0
+fi
+[[ -n "${STUB_CODEX_DELAY:-}" ]] && sleep "$STUB_CODEX_DELAY"
 if [[ -n "${STUB_CODEX_RC:-}" ]]; then
-  echo "stub codex exiting ${STUB_CODEX_RC}" >&2
+  echo "${STUB_CODEX_ERR:-stub codex exiting ${STUB_CODEX_RC}}" >&2
   exit "$STUB_CODEX_RC"
 fi
+if [[ -n "${STUB_CODEX_EMPTY:-}" ]]; then
+  : >"$out"
+  exit 0
+fi
+if [[ -n "${STUB_CODEX_LEAVE:-}" ]]; then
+  sleep "$STUB_CODEX_LEAVE" >/dev/null 2>&1 &
+  echo $! >"$log.leftover.pid"
+fi
 printf '### Summary\nstub report from %s\n' "$model" >"$out"
+if ! grep -q '^=== BEGIN PLAN ===$' "$log.$n.prompt"; then
+  case "${STUB_CODEX_VERDICT:-MERGE}" in
+    none) ;;
+    bold) printf '**VERDICT: BLOCK**\n' >>"$out" ;;
+    *) printf 'VERDICT: %s\n' "${STUB_CODEX_VERDICT:-MERGE}" >>"$out" ;;
+  esac
+fi

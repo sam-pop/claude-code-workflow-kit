@@ -15,6 +15,7 @@ setup() {
   run bash scripts/extras.sh status
   assert_success
   assert_output "codex: off
+antigravity: off
 profiles: off
 verify-review: off
 metrics: off"
@@ -65,21 +66,54 @@ metrics: off"
   [[ -f .claude/optional/set-models.sh ]]
 }
 
-@test "codex on and off moves the agent and keeps edits; on without the codex CLI warns" {
-  echo "my edit" >>.claude/optional/codex-reviewer.md
+@test "codex on and off moves the adapter and keeps edits; on without the codex CLI warns" {
+  echo "# my edit" >>.claude/optional/cross-review-codex.sh
   path_without codex
   run bash scripts/extras.sh on codex
   assert_success
   assert_output --partial "warn: Codex CLI not installed"
   assert_output --partial "leave for OpenAI"
-  [[ -f .claude/agents/codex-reviewer.md && ! -e .claude/optional/codex-reviewer.md ]]
+  [[ -f scripts/cross-review-codex.sh && ! -e .claude/optional/cross-review-codex.sh ]]
   run bash scripts/extras.sh status
   assert_failure 1
   assert_output --partial "warn: codex is on but the codex CLI is not installed"
   bash scripts/extras.sh off codex >/dev/null
-  [[ -f .claude/optional/codex-reviewer.md && ! -e .claude/agents/codex-reviewer.md ]]
-  run tail -1 .claude/optional/codex-reviewer.md
-  assert_output "my edit"
+  [[ -f .claude/optional/cross-review-codex.sh && ! -e scripts/cross-review-codex.sh ]]
+  run tail -1 .claude/optional/cross-review-codex.sh
+  assert_output "# my edit"
+}
+
+@test "antigravity on and off moves the adapter and keeps edits; on says what leaves for Google; on without the agy CLI warns" {
+  echo "# my edit" >>.claude/optional/cross-review-antigravity.sh
+  path_without agy
+  run bash scripts/extras.sh on antigravity
+  assert_success
+  assert_output --partial "warn: the agy CLI is not installed"
+  assert_output --partial "leave for Google"
+  assert_output --partial "agy mcp list"
+  [[ -f scripts/cross-review-antigravity.sh && ! -e .claude/optional/cross-review-antigravity.sh ]]
+  run bash scripts/extras.sh status
+  assert_failure 1
+  assert_line "antigravity: on"
+  assert_output --partial "warn: antigravity is on but the agy CLI is not installed"
+  bash scripts/extras.sh off antigravity >/dev/null
+  [[ -f .claude/optional/cross-review-antigravity.sh && ! -e scripts/cross-review-antigravity.sh ]]
+  run tail -1 .claude/optional/cross-review-antigravity.sh
+  assert_output "# my edit"
+}
+
+@test "status warns while the retired 1.8 relay or script is still there, naming each present file" {
+  run bash scripts/extras.sh status
+  assert_success
+  refute_output --partial "retired"
+  mkdir -p .claude/agents
+  echo x >.claude/agents/codex-reviewer.md
+  run bash scripts/extras.sh status
+  assert_failure 1
+  assert_output --partial "warn: retired 1.8 cross-review relay still present (.claude/agents/codex-reviewer.md): the cross-reviewer replaces it; delete them (CHANGELOG 1.9)"
+  echo x >scripts/codex-review.sh
+  run bash scripts/extras.sh status
+  assert_output --partial "present (.claude/agents/codex-reviewer.md, scripts/codex-review.sh)"
 }
 
 @test "CLAUDE_PROJECT_DIR (reserved for hooks) is ignored: extras.sh acts on its own repo; KIT_EXTRAS_REPO selects another (item 12)" {
@@ -138,6 +172,7 @@ PY2
   run bash scripts/extras.sh status
   assert_success
   assert_output "codex: off
+antigravity: off
 profiles: off
 verify-review: off
 metrics: off"
@@ -156,7 +191,7 @@ metrics: off"
 
 @test "on and off leave .claude/settings.json byte-identical for every extra" {
   cp .claude/settings.json "$BATS_TEST_TMPDIR/before"
-  for x in codex profiles verify-review metrics; do
+  for x in codex antigravity profiles verify-review metrics; do
     bash scripts/extras.sh on "$x" >/dev/null
     bash scripts/extras.sh off "$x" >/dev/null
   done

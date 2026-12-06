@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# Stub of the Antigravity CLI (agy 1.5.25) for tests. Logs every call to $STUB_LOG: agy.<n>.argv0 (argv, NUL
+# separated), .pid, .kind (usage or main), .cwd, .ls (listing of the working directory), .stdin and, for a main run,
+# .prompt (the -p= value, byte for byte). Like the real CLI it takes the prompt only as -p=<text> (a detached
+# -p is a usage error, exit 2) and refuses settings keys it does not know (and any permissions allow or ask).
+#   `agy usage`, STUB_AGY_USAGE: ok (default) | five0 | weekly0 | auth | garbage | sleep (hang, child pid in
+#                                agy.usage.child.pid)
+#   main run,   STUB_AGY: ok (default) | block | needsfixes | noverdict | denied | auth | quota | hung | slow | usage-error |
+#                         garbage | sleep (hang, child pid in agy.child.pid)
+log="${STUB_LOG:-/tmp}/agy"
+n=1
+while [[ -e "$log.$n.argv0" ]]; do n=$((n + 1)); done
+printf '%s\0' "$@" >"$log.$n.argv0"
+pwd -P >"$log.$n.cwd"
+echo $$ >"$log.$n.pid"
+find . | sort >"$log.$n.ls"
+cat >"$log.$n.stdin"
+if [[ "${1:-}" == usage ]]; then
+  echo usage >"$log.$n.kind"
+  g='Gemini Models'
+  case "${STUB_AGY_USAGE:-ok}" in
+    ok)
+      printf '%s\tWeekly Limit Remaining\t100%%\t2026-12-13T01:12:03Z\n' "$g"
+      printf '%s\tFive Hour Limit Remaining\t100%%\t2026-12-06T18:12:03Z\n' "$g"
+      printf 'Claude and GPT models\tWeekly Limit Remaining\t0%%\t1970-01-01T00:00:00Z\n'
+      ;;
+    five0)
+      printf '%s\tWeekly Limit Remaining\t100%%\t2026-12-13T01:12:03Z\n' "$g"
+      printf '%s\tFive Hour Limit Remaining\t0%%\t2026-12-06T18:12:03Z\n' "$g"
+      ;;
+    weekly0)
+      printf '%s\tWeekly Limit Remaining\t0%%\t2026-12-13T01:12:03Z\n' "$g"
+      printf '%s\tFive Hour Limit Remaining\t100%%\t2026-12-06T18:12:03Z\n' "$g"
+      ;;
+    auth)
+      echo "authentication failed or timed out" >&2
+      exit 1
+      ;;
+    garbage) echo "usage is not available today" ;;
+    sleep)
+      sleep 60 &
+      echo $! >"${STUB_LOG:-/tmp}/agy.usage.child.pid"
+      wait
+      ;;
+  esac
+  exit 0
+fi
+echo main >"$log.$n.kind"
+prompt=""
+have_p=0
+settings=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -p=*)
+      prompt=${1#-p=}
+      have_p=1
+      ;;
+    --print-timeout | --output-format | --mode | --effort)
+      shift
+      ;;
+    --settings)
+      shift
+      settings=${1:-}
+      ;;
+    --sandbox) ;;
+    *)
+      echo "stub agy: unexpected argument: ${1:0:40}" >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+if [[ $have_p == 0 ]]; then
+  echo "stub agy: the prompt must be given as -p=<text>" >&2
+  exit 2
+fi
+printf '%s' "$prompt" >"$log.$n.prompt"
+# Settings the real CLI accepts here: artifactReviewPolicy, and permissions with a deny list of
+# command(...), read_file(...), write_file(...), mcp(...) or read_url(...) entries. An allow or ask key is
+# refused: nothing in a review run may grant a tool.
+if [[ -n "$settings" ]] && ! python3 -I -c 'import json, re, sys
+s = json.loads(sys.argv[1])
+ok = isinstance(s, dict) and set(s) <= {"artifactReviewPolicy", "permissions"}
+perm = s.get("permissions", {}) if ok else {}
+ok = ok and isinstance(perm, dict) and set(perm) <= {"deny"}
+deny = perm.get("deny", []) if ok else []
+ok = ok and isinstance(deny, list) and all(isinstance(d, str) and re.match(r"^(command|read_file|write_file|mcp|read_url)\(.*\)$", d) for d in deny)
+sys.exit(0 if ok else 1)' "$settings" 2>/dev/null; then
+  echo "stub agy: unknown or forbidden settings key" >&2
+  exit 2
+fi
+ok_json() { # response text (JSON-escaped)
+  printf '{"conversation_id":"c1","status":"SUCCESS","response":"%s","error":"","num_turns":1,"usage":{"total_tokens":1234},"denied_actions":[]}\n' "$1"
+}
+case "${STUB_AGY:-ok}" in
+  ok) ok_json '### Summary\nstub agy report\nVERDICT: MERGE' ;;
+  block) ok_json '### Summary\nstub agy report\nVERDICT: BLOCK' ;;
+  needsfixes) ok_json '### Summary\nstub agy report\nVERDICT: NEEDS FIXES' ;;
+  noverdict) ok_json '### Summary\nstub agy report' ;;
+  denied)
+    printf '{"conversation_id":"c1","status":"SUCCESS","response":"","error":"","num_turns":3,"usage":{"total_tokens":900},"denied_actions":[{"action":"run_command","display_name":"Run command"},{"action":"read_file","display_name":"Read file"},{"action":"write_file","display_name":"Write file"}]}\n'
+    ;;
+  auth)
+    echo "authentication failed or timed out" >&2
+    exit 1
+    ;;
+  quota)
+    printf '{"conversation_id":"c1","status":"ERROR","response":"","error":"quota exceeded","num_turns":0,"usage":{"total_tokens":0},"denied_actions":[]}\n'
+    echo 'AGY_ERROR: {"short_error":"quota exceeded","status":"RESOURCE_EXHAUSTED","retryable":true,"reason":"quota"}' >&2
+    exit 1
+    ;;
+  hung)
+    printf '{"conversation_id":"c1","status":"ERROR","response":"","error":"deadline exceeded","num_turns":0,"usage":{"total_tokens":0},"finished_reason":"print_timeout","denied_actions":[]}\n'
+    echo 'AGY_ERROR: {"short_error":"deadline exceeded","status":"DEADLINE_EXCEEDED","retryable":true,"reason":"print_timeout"}' >&2
+    exit 3
+    ;;
+  slow)
+    printf '{"conversation_id":"c1","status":"ERROR","response":"PARTIAL-MARKER half a review","error":"deadline exceeded","num_turns":3,"usage":{"total_tokens":5000},"finished_reason":"print_timeout","denied_actions":[]}\n'
+    echo 'AGY_ERROR: {"short_error":"deadline exceeded","status":"DEADLINE_EXCEEDED","retryable":true,"reason":"print_timeout"}' >&2
+    exit 3
+    ;;
+  usage-error)
+    echo "usage: agy [options]" >&2
+    exit 2
+    ;;
+  garbage) echo "this is not json" ;;
+  sleep)
+    sleep 60 &
+    echo $! >"${STUB_LOG:-/tmp}/agy.child.pid"
+    wait
+    ;;
+esac

@@ -1,0 +1,247 @@
+#!/usr/bin/env bash
+# The Antigravity provider of the cross-review seat (the antigravity extra): Google's agy CLI, a Gemini
+# review. Sourced by scripts/cross-review.sh, never run on its own: on, this file is
+# scripts/cross-review-antigravity.sh; off, it waits in .claude/optional/. `scripts/extras.sh on antigravity`
+# moves it. The seat checks it against the base branch before it runs (docs/rollout.md, Extras,
+# Cross-review seat).
+#
+# The model is agy's default (reported as agy-default/high). The call, from an empty directory with stdin from
+# /dev/null: agy -p=<prompt> --print-timeout <N>s --output-format json --mode plan --sandbox --effort high
+# --settings '{"artifactReviewPolicy":"always-proceed","permissions":{"deny":[...]}}'. The prompt travels only as
+# the -p= argument (agy reads no stdin prompt: `-p -` sends a literal "-"). Every tool is denied in print mode
+# already (no permissions.allow); the settings also carry an explicit deny rule for each action agy knows
+# (command, read_file, write_file, mcp, read_url; probed on 1.5.25, where `file` and `url` are rejected as
+# unknown). Never add an allow or ask rule here. Before each run `agy usage` (no model call, no repository content) is read for
+# a spent Gemini limit; a failed check never blocks the run.
+# Facts probed on agy 1.5.25: exit 0 success (also with every tool denied and an empty response), 1 sign-in
+# failure, 2 usage error, 3 print timeout; an MCP server that never connects hangs print mode, and
+# `agy mcp disable` is not honoured there.
+# Contract: adapter_run <prompt-file> <empty-dir> <out-dir> <limit-s> writes <out-dir>/result (put lines:
+# title, model, effort, status reported|unavailable, handed yes|no, reason, reset, note) and, when it reports,
+# <out-dir>/report.md. handed=yes means a process started with the prompt.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  echo "cross-review-antigravity.sh is an adapter that scripts/cross-review.sh sources; run scripts/cross-review.sh instead" >&2
+  exit 2
+fi
+
+# agy_arg_cap: the most bytes one agy argument may hold on this OS: 120000 on Linux (one argument is limited
+# to 128 KiB), else the smaller of 900000 and the argument space left (ARG_MAX minus the environment and a
+# margin), or 120000 when getconf cannot say.
+agy_arg_cap() {
+  local am envb
+  if [[ "$(uname -s)" == Linux ]]; then
+    echo 120000
+    return 0
+  fi
+  am=$(getconf ARG_MAX 2>/dev/null)
+  envb=$(env | wc -c | tr -d ' ')
+  if [[ "$am" =~ ^[0-9]+$ ]]; then
+    am=$((am - envb - 65536))
+    ((am > 900000)) && am=900000
+    ((am > 0)) && {
+      echo "$am"
+      return 0
+    }
+  fi
+  echo 120000
+}
+
+# agy_usage_read <usage-output-file>: prints key=value lines for the Gemini limits in `agy usage`: exhausted=<name>
+# and exhausted_reset=<latest ISO reset among the limits at 0%>, earliest_reset=<earliest reset of any Gemini
+# limit>, seen=1 when a Gemini limit line was read. Lines for other models are ignored.
+agy_usage_read() {
+  python3 -I - "$1" <<'PY'
+import re, sys
+iso = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
+seen, spent, resets = False, [], []
+for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
+    f = [x.strip() for x in line.split("\t")]
+    if len(f) < 4 or not f[0].startswith("Gemini"):
+        continue
+    m = re.fullmatch(r"(\d+)%", f[2])
+    if not m:
+        continue
+    seen = True
+    reset = f[3] if iso.fullmatch(f[3]) and not f[3].startswith("1970-") else ""
+    if reset:
+        resets.append(reset)
+    if int(m.group(1)) == 0:
+        spent.append((reset, f[1]))
+if seen:
+    print("seen=1")
+if resets:
+    print("earliest_reset=" + min(resets))
+if spent:
+    reset, name = max(spent)
+    print("exhausted=" + re.sub(r"[^ -~]", "?", name))
+    print("exhausted_reset=" + reset)
+PY
+}
+
+# agy_classify <result-json> <stderr-file> <exit-code> <limit-s> <report-file> <earliest-reset>: reads what a main
+# run left and prints status=, reason= and reset= lines; writes the response to <report-file> only when it reports.
+agy_classify() {
+  python3 -I - "$@" <<'PY'
+import json, re, sys
+out_f, err_f, rc, limit, report, earliest = sys.argv[1:7]
+rc, limit = int(rc), int(limit)
+try:
+    stdout = open(out_f, encoding="utf-8", errors="replace").read()
+    stderr = open(err_f, encoding="utf-8", errors="replace").read()
+except OSError:
+    stdout = stderr = ""
+
+
+def done(reason, reset=""):
+    print("status=unavailable")
+    print("reason=" + reason)
+    print("reset=" + reset)
+    sys.exit(0)
+
+
+try:
+    obj = json.loads(stdout)
+except ValueError:
+    obj = None
+if not isinstance(obj, dict):
+    obj = None
+ae = {}
+for line in stderr.splitlines():
+    if line.startswith("AGY_ERROR:"):
+        try:
+            ae = json.loads(line[len("AGY_ERROR:"):])
+        except ValueError:
+            ae = {}
+        if not isinstance(ae, dict):
+            ae = {}
+        break
+obj_d = obj or {}
+
+
+def text(v):
+    return v if isinstance(v, str) else ""
+
+
+err_text = " ".join(text(x) for x in (obj_d.get("error"), ae.get("short_error"), ae.get("reason"), ae.get("status")))
+if rc == 124:
+    done("no answer within %d s (startup hung?)" % limit)
+if rc == 2:
+    done("agy rejected the invocation (exit 2: a changed CLI?)")
+if re.search(r"authentication failed", stderr + " " + err_text, re.I):
+    done("not signed in (run `agy` once)")
+if obj is None:
+    done("unreadable output (exit %d)" % rc)
+turns = obj.get("num_turns") or 0
+usage = obj.get("usage") if isinstance(obj.get("usage"), dict) else {}
+tokens = usage.get("total_tokens") or 0
+if text(ae.get("status")) == "RESOURCE_EXHAUSTED" or re.search(r"quota|exhausted|rate[ _-]?limit|too many requests", err_text, re.I):
+    done("quota or rate limit", earliest)
+timeout = rc == 3 or obj.get("finished_reason") == "print_timeout" or ae.get("reason") == "print_timeout"
+if timeout and turns == 0 and tokens == 0:
+    done("startup hung: an MCP server that never connects? (agy mcp list; agy mcp remove <server> or finish its sign-in; "
+         "agy mcp disable is not honoured by print mode in 1.5.25)")
+if timeout:
+    done("timed out after %d s (partial response discarded)" % limit)
+response = text(obj.get("response"))
+if obj.get("status") == "SUCCESS" and rc == 0 and not response.strip():
+    denied = obj.get("denied_actions") if isinstance(obj.get("denied_actions"), list) else []
+    names = [text(d.get("display_name") or d.get("action")) for d in denied if isinstance(d, dict)]
+    names = [n for n in names if n][:3]
+    k = len(denied)
+    if k:
+        done("no response (%d tool call%s denied%s)" % (k, "" if k == 1 else "s", ": " + ", ".join(names) if names else ""))
+    done("no response")
+if obj.get("status") == "SUCCESS" and rc == 0:
+    with open(report, "w", encoding="utf-8") as f:
+        f.write(response)
+    print("status=reported")
+    sys.exit(0)
+if obj.get("status") == "ERROR":
+    done("error: " + (text(obj.get("error")) or text(ae.get("short_error")) or "no message")[:80])
+done("failed (exit %d)" % rc)
+PY
+}
+
+adapter_run() {
+  local prompt=$1 empty=$2 out=$3 limit=$4 start=$SECONDS size cap rc rest ptimeout k v earliest="" spent="" spent_reset=""
+  local seen=0
+  put "$out" title Antigravity
+  put "$out" model agy-default
+  put "$out" effort high
+  if ! command -v agy >/dev/null; then
+    put "$out" status unavailable
+    put "$out" handed no
+    put "$out" reason "not installed"
+    return 0
+  fi
+  size=$(wc -c <"$prompt" | tr -d ' ')
+  cap=$(agy_arg_cap)
+  if ((size + 3 > cap)); then
+    put "$out" status unavailable
+    put "$out" handed no
+    put "$out" reason "prompt $size bytes over agy's argument limit ($cap) on this OS"
+    return 0
+  fi
+  if ((limit < $(scaled 60))); then
+    put "$out" status unavailable
+    put "$out" handed no
+    put "$out" reason "not tried (time budget)"
+    return 0
+  fi
+  # Preflight: a spent Gemini limit or a missing sign-in is known before the prompt is handed over.
+  printf '%s\0' agy usage >"$out/usage.argv.z"
+  run_limited "$(scaled 15)" "$empty" /dev/null "$out/usage.out" "$out/usage.err" "$out/usage.argv.z"
+  rc=$?
+  if ((rc != 0)) && grep -Eiq 'authenticat' "$out/usage.out" "$out/usage.err" 2>/dev/null; then
+    put "$out" status unavailable
+    put "$out" handed no
+    put "$out" reason "not signed in (run \`agy\` once)"
+    return 0
+  fi
+  if ((rc == 0)); then
+    while IFS='=' read -r k v; do
+      case "$k" in
+        earliest_reset) earliest=$v ;;
+        exhausted) spent=$v ;;
+        exhausted_reset) spent_reset=$v ;;
+        seen) seen=1 ;;
+      esac
+    done < <(agy_usage_read "$out/usage.out")
+  fi
+  if [[ -n "$spent" ]]; then
+    put "$out" status unavailable
+    put "$out" handed no
+    put "$out" reason "quota: $spent 0%, resets ${spent_reset:-unknown}"
+    put "$out" reset "$spent_reset"
+    return 0
+  fi
+  ((seen)) || put "$out" note "usage unknown"
+  rest=$((limit - (SECONDS - start)))
+  if ((rest < $(scaled 60))); then
+    put "$out" status unavailable
+    put "$out" handed no
+    put "$out" reason "not tried (time budget)"
+    return 0
+  fi
+  ptimeout=$((rest - $(scaled 45)))
+  ((ptimeout < 1)) && ptimeout=1
+  {
+    printf 'agy\0-p='
+    cat -- "$prompt"
+    printf '\0'
+    printf '%s\0' --print-timeout "${ptimeout}s" --output-format json --mode plan --sandbox --effort high \
+      --settings '{"artifactReviewPolicy":"always-proceed","permissions":{"deny":["command(*)","read_file(*)","write_file(*)","mcp(*)","read_url(*)"]}}'
+  } >"$out/argv.z"
+  run_limited "$rest" "$empty" /dev/null "$out/stdout" "$out/stderr" "$out/argv.z"
+  rc=$?
+  put "$out" handed yes
+  agy_classify "$out/stdout" "$out/stderr" "$rc" "$rest" "$out/report.md" "$earliest" >"$out/class"
+  while IFS='=' read -r k v; do
+    case "$k" in
+      status | reason) put "$out" "$k" "$v" ;;
+      reset) [[ -z "$v" ]] || put "$out" reset "$v" ;;
+    esac
+  done <"$out/class"
+  [[ "$(res "$out" status)" == reported ]] || rm -f "$out/report.md"
+  return 0
+}

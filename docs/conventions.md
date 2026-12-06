@@ -13,7 +13,7 @@ Status: ADOPTED. This is the one file the planner, writer and reviewer cite. Eve
 
 ## Configuration
 
-- Scripts read environment variables only where their header documents them (`BASE_BRANCH`, `DOCTOR_SKIP_PATHS`, `KIT_EXTRAS_REPO`, `CLAUDE_PROJECT_DIR` for hooks). No secrets anywhere in the kit.
+- Scripts read environment variables only where their header documents them (`BASE_BRANCH`, `CROSS_REVIEW_ORDER`, `CROSS_REVIEW_MODE`, `CROSS_REVIEW_HIGH_BOTH_UNTIL`, `CROSS_REVIEW_BUDGET`, `DOCTOR_SKIP_PATHS`, `KIT_EXTRAS_REPO`, `CLAUDE_PROJECT_DIR` for hooks). No secrets anywhere in the kit.
 
 ## Errors
 
@@ -42,7 +42,7 @@ Write a test where it catches a real bug: an install or upgrade class, an exit-c
 Test runner: bats (`bats -r tests`), with bats-support and bats-assert from `node_modules`. Pattern: `setup` builds what the test needs in `$BATS_TEST_TMPDIR`; `tests/helpers.bash` gives a committed kit snapshot (`mk_kit`), a target repo (`mk_target`), command stubs (`use_stub`), a PATH without a command (`path_without`) and runtime-generated fake secrets (`fake_token`).
 
 - Each test runs with its own `HOME` and `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM=1`, and no network.
-- External tools (codex, gitleaks, timeout, claude) are stubs on PATH unless a test needs the real one (`require_real`); CI on Linux sets `KIT_REQUIRE_REAL_TOOLS=1` so those tests fail instead of skipping.
+- External tools (codex, agy, gitleaks, timeout, claude) are stubs on PATH unless a test needs the real one (`require_real`); CI on Linux sets `KIT_REQUIRE_REAL_TOOLS=1` so those tests fail instead of skipping.
 - No literal secret is ever committed, in tests or anywhere else; fake tokens are generated when the test runs.
 
 ## Logging and privacy

@@ -1,6 +1,6 @@
 # Shared setup for the kit's bats tests. Load with: load helpers
-# Every test gets its own HOME and git config, no network, and stubs on PATH for codex, gitleaks,
-# timeout and claude only where a test asks for them (use_stub).
+# Every test gets its own HOME and git config, no network, and stubs on PATH for codex, agy, gitleaks,
+# timeout, uname and claude only where a test asks for them (use_stub).
 
 REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
 
@@ -37,6 +37,7 @@ isolate() {
   STUB_LOG="$BATS_TEST_TMPDIR/stub-log"
   mkdir -p "$STUB_LOG"
   export STUB_LOG
+  unset CROSS_REVIEW_ORDER CROSS_REVIEW_MODE CROSS_REVIEW_HIGH_BOTH_UNTIL CROSS_REVIEW_BUDGET STUB_AGY STUB_AGY_USAGE
 }
 
 # A committed snapshot of the kit as it is in the working tree (uncommitted edits included), so the

@@ -208,7 +208,7 @@ kit_version() { sed -n 's/^## \[\([0-9.]*\)\].*/\1/p' "$KIT/CHANGELOG.md" | head
   assert_success
 }
 
-@test "upgrade of a repo installed from kit 1.4: only handoff.md and docs/glossary.md retired, codex stays on, profiles and metrics on, the rest off" {
+@test "upgrade of a repo installed from kit 1.4: handoff.md, docs/glossary.md and the retired codex relay and script are retired, codex stays on through its adapter, profiles and metrics on, the rest off" {
   git -C "$REPO_ROOT" cat-file -e "0823256^{commit}" 2>/dev/null || skip "kit 1.4 commit 0823256 not in this clone"
   k14="$BATS_TEST_TMPDIR/kit14"
   mkdir -p "$k14"
@@ -222,26 +222,34 @@ kit_version() { sed -n 's/^## \[\([0-9.]*\)\].*/\1/p' "$KIT/CHANGELOG.md" | head
   git -C "$TARGET" add -A && git -C "$TARGET" commit -qm k14
   run "$KIT/scripts/install.sh" --upgrade "$TARGET"
   assert_success
-  assert_line --partial "retired 2"
+  assert_line --partial "retired 4"
   assert_line --regexp '^retired: +handoff\.md '
   assert_line --regexp '^retired: +docs/glossary\.md '
-  [[ "$(grep -c '^retired:' <<<"$output")" == 2 ]]
+  assert_line --regexp '^retired: +\.claude/agents/codex-reviewer\.md '
+  assert_line --regexp '^retired: +scripts/codex-review\.sh '
+  [[ "$(grep -c '^retired:' <<<"$output")" == 4 ]]
   refute_line --regexp '^new: +\.claude/optional/codex-reviewer.md'
-  # 1.5 to 1.8 add exactly these files: verify-review arrives off, metrics on; the retired stop-warning
-  # and stuck detector are not offered.
+  # 1.5 to 1.9 add exactly these files: verify-review and the antigravity adapter arrive off, metrics on and
+  # the codex adapter on (the repo had the codex relay on); the retired stop-warning and stuck detector are
+  # not offered.
   assert_equal "$(grep -E '^new: ' <<<"$output" | awk '{print $2}' | sort | tr '\n' ' ')" \
-    ".claude/optional/verify-review.sh .github/dependabot.yml scripts/extras.sh scripts/review-stats.sh "
+    ".claude/agents/cross-reviewer.md .claude/optional/cross-review-antigravity.sh .claude/optional/verify-review.sh .github/dependabot.yml scripts/cross-review-codex.sh scripts/cross-review.sh scripts/extras.sh scripts/review-stats.sh "
   [[ ! -e "$TARGET/scripts/stuck-detect.sh" && ! -e "$TARGET/.claude/optional/stuck-detect.sh" ]]
   assert_line --regexp '^(current|replaced): +scripts/set-models\.sh$'
   assert_line --regexp '\.claude/agents/codex-reviewer\.md'
-  [[ ! -e "$TARGET/.claude/optional/codex-reviewer.md" ]]
+  [[ ! -e "$TARGET/.claude/optional/codex-reviewer.md" && ! -e "$TARGET/.claude/optional/cross-review-codex.sh" ]]
+  [[ -x "$TARGET/scripts/cross-review-codex.sh" && -x "$TARGET/.claude/optional/cross-review-antigravity.sh" ]]
+  # the retired relay and script are left where they were, never deleted
+  [[ -f "$TARGET/.claude/agents/codex-reviewer.md" && -f "$TARGET/scripts/codex-review.sh" ]]
   use_stub codex
   run bash "$TARGET/scripts/extras.sh" status
-  assert_success
-  assert_output "codex: on
-profiles: on
-verify-review: off
-metrics: on"
+  assert_failure 1
+  assert_line "codex: on"
+  assert_line "antigravity: off"
+  assert_line "profiles: on"
+  assert_line "verify-review: off"
+  assert_line "metrics: on"
+  assert_output --partial "warn: retired 1.8 cross-review relay still present (.claude/agents/codex-reviewer.md, scripts/codex-review.sh)"
 }
 
 # A repo installed from kit 1.5 (tag v1.5 = 85094b7), committed, without tailoring.
@@ -266,11 +274,13 @@ installed_from_15() {
   installed_from_15
   run "$KIT/scripts/install.sh" --upgrade "$TARGET"
   assert_success
-  assert_line --partial "retired 3"
+  assert_line --partial "retired 5"
   assert_line --regexp '^retired: +handoff\.md '
   assert_line --regexp '^retired: +docs/glossary\.md '
   assert_line --regexp '^retired: +scripts/check-stamp\.sh '
-  [[ "$(grep -c '^retired:' <<<"$output")" == 3 ]]
+  assert_line --regexp '^retired: +scripts/codex-review\.sh '
+  assert_line --regexp '^retired: +\.claude/optional/codex-reviewer\.md '
+  [[ "$(grep -c '^retired:' <<<"$output")" == 5 ]]
   [[ -x "$TARGET/scripts/check-stamp.sh" ]]
   assert_line --regexp '^new: +scripts/review-stats\.sh$'
   for f in verify-review.sh set-models.sh; do
@@ -281,11 +291,13 @@ installed_from_15() {
   assert_line --regexp '^replaced: +\.claude/settings\.json$'
   cmp "$TARGET/.claude/settings.json" "$KIT/template/.claude/settings.json"
   run bash "$TARGET/scripts/extras.sh" status
-  assert_success
-  assert_output "codex: off
-profiles: on
-verify-review: on
-metrics: on"
+  assert_failure 1
+  assert_line "codex: off"
+  assert_line "antigravity: off"
+  assert_line "profiles: on"
+  assert_line "verify-review: on"
+  assert_line "metrics: on"
+  assert_output --partial "warn: retired 1.8 cross-review relay still present (scripts/codex-review.sh)"
   # the manifest keys extras by their .claude/optional/ path
   run grep -cE '  (scripts|\.claude/agents)/(verify-review|set-models|review-stats)\.sh$' "$TARGET/.claude/kit-manifest"
   assert_output 0
@@ -299,7 +311,7 @@ metrics: on"
   refute_line --regexp '^(new|replaced|tailored):'
 }
 
-@test "upgrade from kit 1.7 with stop-warning and profiles on: both scripts listed retired at scripts/, no file and no Stop hook touched, status exits 0" {
+@test "upgrade from kit 1.7 with stop-warning and profiles on: both scripts listed retired at scripts/, no file and no Stop hook touched, status warns only about the retired 1.8 relay" {
   git -C "$REPO_ROOT" cat-file -e "v1.7^{commit}" 2>/dev/null || skip "kit 1.7 (tag v1.7) not in this clone"
   k17="$BATS_TEST_TMPDIR/kit17"
   mkdir -p "$k17"
@@ -315,11 +327,13 @@ metrics: on"
   assert_success
   assert_line --regexp '^retired: +scripts/check-stamp\.sh +\(no longer in the kit; not deleted\)$'
   assert_line --regexp '^retired: +scripts/stuck-detect\.sh +\(no longer in the kit; not deleted\)$'
-  refute_line --regexp '^retired: +\.claude/optional/'
-  [[ "$(grep -c '^retired:' <<<"$output")" == 2 ]]
-  # the Stop hook makes settings.json differ from the kit's copy; the kit's copy did not change, so it stays
-  assert_line --regexp '^tailored \(kit unchanged\): +\.claude/settings\.json '
-  [[ ! -e "$TARGET/.claude/settings.json.kit" ]]
+  assert_line --regexp '^retired: +\.claude/optional/codex-reviewer\.md '
+  assert_line --regexp '^retired: +scripts/codex-review\.sh '
+  [[ "$(grep -c '^retired:' <<<"$output")" == 4 ]]
+  # the Stop hook makes settings.json differ from the kit's copy, and 1.9 changed the kit's copy (the
+  # SubagentStop matcher gains cross-reviewer): it stays as the repo has it, with the kit's copy beside it
+  assert_line --regexp '^tailored: +\.claude/settings\.json '
+  [[ -e "$TARGET/.claude/settings.json.kit" ]]
   after=$(cd "$TARGET" && sha256sum scripts/check-stamp.sh scripts/stuck-detect.sh .claude/settings.json 2>/dev/null || shasum -a 256 scripts/check-stamp.sh scripts/stuck-detect.sh .claude/settings.json)
   assert_equal "$after" "$before"
   grep -q 'check-stamp.sh' "$TARGET/.claude/settings.json"
@@ -330,8 +344,10 @@ metrics: on"
   run grep -c -e check-stamp -e stuck-detect "$TARGET/.claude/kit-manifest"
   assert_output 0
   run bash "$TARGET/scripts/extras.sh" status
-  assert_success
+  assert_failure 1
   assert_line "profiles: on"
+  [[ "$(grep -c '^warn:' <<<"$output")" == 1 ]]
+  assert_output --partial "warn: retired 1.8 cross-review relay still present (scripts/codex-review.sh)"
   rm -f "$TARGET/.claude/kit-upgrade.md"
   run "$KIT/scripts/install.sh" --upgrade --force "$TARGET"
   assert_success
@@ -835,4 +851,76 @@ tailored_conventions_and_newer_kit() {
   assert_output --partial '`old/legit-file.md`'
   assert_output --partial "1 manifest entries with unexpected characters not shown"
   assert_output --regexp "# Kit upgrade: unknown to "
+}
+
+# A repo installed from kit 1.8.2 (tag v1.8.2), committed; "$1" is "on" to turn the codex extra on first.
+installed_from_182() {
+  git -C "$REPO_ROOT" cat-file -e "v1.8.2^{commit}" 2>/dev/null || skip "kit 1.8.2 (tag v1.8.2) not in this clone"
+  k182="$BATS_TEST_TMPDIR/kit182"
+  mkdir -p "$k182"
+  git -C "$REPO_ROOT" archive v1.8.2 | tar -x -C "$k182"
+  (cd "$k182" && git init -q && git add -A && git commit -qm k182)
+  mk_target
+  "$k182/scripts/install.sh" "$TARGET" >/dev/null
+  [[ "${1:-}" != on ]] || (cd "$TARGET" && bash scripts/extras.sh on codex >/dev/null)
+  git -C "$TARGET" add -A && git -C "$TARGET" commit -qm k182
+}
+
+@test "upgrade from kit 1.8.2 with codex on: the adapter arrives active (codex: on), the old relay and script are retired and kept, and status warns to delete them" {
+  use_stub codex
+  installed_from_182 on
+  run "$KIT/scripts/install.sh" --upgrade "$TARGET"
+  assert_success
+  assert_line --regexp '^new: +scripts/cross-review-codex\.sh$'
+  assert_line --regexp '^new: +\.claude/optional/cross-review-antigravity\.sh$'
+  assert_line --regexp '^new: +\.claude/agents/cross-reviewer\.md$'
+  assert_line --regexp '^new: +scripts/cross-review\.sh$'
+  assert_line --regexp '^retired: +\.claude/agents/codex-reviewer\.md '
+  assert_line --regexp '^retired: +scripts/codex-review\.sh '
+  [[ -f "$TARGET/.claude/agents/codex-reviewer.md" && -f "$TARGET/scripts/codex-review.sh" ]]
+  [[ ! -e "$TARGET/.claude/optional/cross-review-codex.sh" ]]
+  run bash "$TARGET/scripts/extras.sh" status
+  assert_line "codex: on"
+  assert_line "antigravity: off"
+  assert_output --partial "warn: retired 1.8 cross-review relay still present (.claude/agents/codex-reviewer.md, scripts/codex-review.sh)"
+  # the manifest keys the adapter by its dormant path; a second upgrade keeps it on and lists nothing new
+  grep -q '  \.claude/optional/cross-review-codex\.sh$' "$TARGET/.claude/kit-manifest"
+  git -C "$TARGET" add -A && git -C "$TARGET" commit -qm up
+  rm "$TARGET/.claude/kit-upgrade.md"
+  run "$KIT/scripts/install.sh" --upgrade "$TARGET"
+  assert_success
+  refute_line --regexp '^(new|tailored):'
+  [[ -x "$TARGET/scripts/cross-review-codex.sh" && ! -e "$TARGET/.claude/optional/cross-review-codex.sh" ]]
+}
+
+@test "upgrade from kit 1.8.2 with codex off: the adapter arrives dormant, so codex stays off" {
+  installed_from_182
+  run "$KIT/scripts/install.sh" --upgrade "$TARGET"
+  assert_success
+  assert_line --regexp '^new: +\.claude/optional/cross-review-codex\.sh$'
+  assert_line --regexp '^retired: +\.claude/optional/codex-reviewer\.md '
+  run bash "$TARGET/scripts/extras.sh" status
+  assert_line "codex: off"
+  [[ -x "$TARGET/.claude/optional/cross-review-codex.sh" && ! -e "$TARGET/scripts/cross-review-codex.sh" ]]
+}
+
+@test "upgrade from kit 1.8.2 with a tailored codex-reviewer.md: it is retired and kept, never deleted, and kit-upgrade.md lists it" {
+  installed_from_182 on
+  echo "my own tailoring" >>"$TARGET/.claude/agents/codex-reviewer.md"
+  git -C "$TARGET" add -A && git -C "$TARGET" commit -qm tailored
+  run "$KIT/scripts/install.sh" --upgrade "$TARGET"
+  assert_success
+  assert_line --regexp '^retired: +\.claude/agents/codex-reviewer\.md '
+  grep -q "my own tailoring" "$TARGET/.claude/agents/codex-reviewer.md"
+  grep -q 'codex-reviewer\.md' "$TARGET/.claude/kit-upgrade.md"
+}
+
+@test "fresh install: the cross-reviewer is active in every repo and both provider adapters are dormant" {
+  mk_target
+  "$KIT/scripts/install.sh" "$TARGET" >/dev/null
+  [[ -f "$TARGET/.claude/agents/cross-reviewer.md" && -x "$TARGET/scripts/cross-review.sh" ]]
+  for p in codex antigravity; do
+    [[ -x "$TARGET/.claude/optional/cross-review-$p.sh" && ! -e "$TARGET/scripts/cross-review-$p.sh" ]] || fail "$p adapter is not dormant"
+  done
+  [[ ! -e "$TARGET/.claude/agents/codex-reviewer.md" && ! -e "$TARGET/scripts/codex-review.sh" ]]
 }

@@ -52,7 +52,7 @@
     ],
     "SubagentStop": [
       {
-        "matcher": "reviewer|security-auditor|codex-reviewer|writer",
+        "matcher": "reviewer|security-auditor|codex-reviewer|cross-reviewer|writer",
         "hooks": [
           {
             "type": "command",

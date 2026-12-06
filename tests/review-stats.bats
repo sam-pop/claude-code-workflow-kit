@@ -19,7 +19,7 @@ setup() {
   printf -- '- [ ] [90] open\n' >docs/reviews/2026-01-01-000000-abc-review.md
   run scripts/review-stats.sh
   assert_success
-  assert_output --partial "codex (30d): reports 2 fixed 1 dismissed 1"
+  assert_output --partial "codex (30d): reports 2 fixed 1 dismissed 1 verdicts 0"
 }
 
 @test "review stats count incomplete reports and unverified quotes" {
@@ -58,5 +58,103 @@ setup() {
 @test "Codex plan reviews count with Codex reports, not as reviews" {
   printf -- '- [x] [90] fixed\n' >docs/reviews/2026-01-01-000000-abc-codex-plan.md
   run scripts/review-stats.sh
-  assert_output "codex (30d): reports 1 fixed 1 dismissed 0"
+  assert_output "codex (30d): reports 1 fixed 1 dismissed 0 verdicts 0"
+}
+
+@test "antigravity reports have their own line with verdicts and a block rate; plan reviews carry no verdict" {
+  printf -- '- [x] [90] fixed\nVERDICT: BLOCK\n' >docs/reviews/2026-01-01-000000-abc-antigravity.md
+  printf -- '- [x] [80] a dismissed: noise\nVERDICT: MERGE\n' >docs/reviews/2026-01-02-000000-abc-antigravity.md
+  printf -- '- [x] [90] fixed\n' >docs/reviews/2026-01-03-000000-abc-antigravity-plan.md
+  run scripts/review-stats.sh
+  assert_output "antigravity (30d): reports 3 fixed 2 dismissed 1 verdicts 2 block 1 (50%)"
+}
+
+@test "a cross report counts per provider block, the seat verdict is nobody's, and Claude review counts exclude it" {
+  cat >docs/reviews/2026-01-01-000000-abc-cross.md <<'EOF'
+## Cross review: high main..worktree — both — commit abc
+seat: both
+
+## Codex review: high main..worktree — gpt-6.1-sol/high — commit abc
+- [x] [90] fixed in codex
+VERDICT: NEEDS FIXES
+
+## Antigravity review: high main..worktree — agy-default/high — commit abc
+- [x] [90] fixed in agy
+- [x] [80] dismissed: noise
+VERDICT: BLOCK
+
+## Seat verdict
+codex: NEEDS FIXES · antigravity: BLOCK (the stricter counts)
+- [x] [90] a line after the seat verdict, counted for nobody
+VERDICT: BLOCK
+EOF
+  printf -- '- [ ] [90] open\n' >docs/reviews/2026-01-01-000000-abc-review.md
+  run scripts/review-stats.sh
+  assert_line "reviews (30d): 1  findings fixed: 0  dismissed: 0  unmarked: 1  incomplete: 0  unverified quotes: 0"
+  assert_line "codex (30d): reports 1 fixed 1 dismissed 0 verdicts 1 block 0 (0%)"
+  assert_line "antigravity (30d): reports 1 fixed 1 dismissed 1 verdicts 1 block 1 (100%)"
+}
+
+@test "a diff-owed record is open until a later non-plan report of the same commit exists" {
+  printf '## Cross review owed: high main..worktree — commit abc1234\n' >docs/reviews/2026-01-01-000000-abc1234-owed.md
+  printf '## Cross review owed: release v1.8..HEAD — commit def5678\n' >docs/reviews/2026-01-01-000000-def5678-owed.md
+  run scripts/review-stats.sh
+  assert_output "cross-review owed (30d): 2 open 2"
+  printf -- 'VERDICT: MERGE\n' >docs/reviews/2026-01-02-000000-abc1234-antigravity.md
+  printf -- 'VERDICT: MERGE\n' >docs/reviews/2025-12-31-000000-def5678-codex.md
+  run scripts/review-stats.sh
+  assert_line "cross-review owed (30d): 2 open 1"
+}
+
+@test "a plan-owed record closes only on a later plan report of the same commit (codex-plan, antigravity-plan, cross-plan), not on a diff report" {
+  for sha in aaaa1111 bbbb2222 cccc3333; do
+    printf '## Cross review owed: docs/plan.md — commit %s\n' "$sha" >"docs/reviews/2026-01-01-000000-$sha-owed.md"
+  done
+  run scripts/review-stats.sh
+  assert_output "cross-review owed (30d): 3 open 3"
+  for sha in aaaa1111 bbbb2222 cccc3333; do
+    printf -- 'VERDICT: MERGE\n' >"docs/reviews/2026-01-02-000000-$sha-codex.md"
+  done
+  printf -- 'VERDICT: MERGE\n' >docs/reviews/2026-01-02-000001-aaaa1111-cross.md
+  run scripts/review-stats.sh
+  assert_line "cross-review owed (30d): 3 open 3"
+  printf -- '- [ ] [90] a\n' >docs/reviews/2026-01-03-000000-aaaa1111-codex-plan.md
+  printf -- '- [ ] [90] a\n' >docs/reviews/2026-01-03-000000-bbbb2222-antigravity-plan.md
+  printf -- '- [ ] [90] a\n' >docs/reviews/2026-01-03-000000-cccc3333-cross-plan.md
+  run scripts/review-stats.sh
+  assert_line "cross-review owed (30d): 3 open 0"
+}
+
+@test "a diff-owed record is not closed by a later plan report of the same commit" {
+  printf '## Cross review owed: high main..worktree — commit abc1234\n' >docs/reviews/2026-01-01-000000-abc1234-owed.md
+  for k in codex-plan antigravity-plan cross-plan; do
+    printf -- '- [ ] [90] a\n' >"docs/reviews/2026-01-02-000000-abc1234-$k.md"
+  done
+  run scripts/review-stats.sh
+  assert_line "cross-review owed (30d): 1 open 1"
+}
+
+@test "a codex block in a cross report keeps its own ## Findings subsection: only a provider header, the seat verdict or ## Cross ends a block" {
+  cat >docs/reviews/2026-01-01-000000-abc-cross.md <<'EOF'
+## Cross review: high main..worktree — both — commit abc
+seat: both
+
+## Codex review: high main..worktree — gpt-6.1-sol/high — commit abc
+
+## Findings
+- [x] [90] fixed in codex
+- [x] [80] dismissed: noise
+VERDICT: BLOCK
+
+## Antigravity review: high main..worktree — agy-default/high — commit abc
+- [x] [90] fixed in agy
+VERDICT: MERGE
+
+## Seat verdict
+codex: BLOCK · antigravity: MERGE (the stricter counts)
+VERDICT: BLOCK
+EOF
+  run scripts/review-stats.sh
+  assert_line "codex (30d): reports 1 fixed 1 dismissed 1 verdicts 1 block 1 (100%)"
+  assert_line "antigravity (30d): reports 1 fixed 1 dismissed 0 verdicts 1 block 0 (0%)"
 }
