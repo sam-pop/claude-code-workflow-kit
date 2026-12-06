@@ -99,6 +99,20 @@ metrics: off"
   assert_output --partial "warn: codex is on but the codex CLI is not installed"
 }
 
+@test "skip_if_cli_installed fails in CI and with KIT_REQUIRE_REAL_TOOLS=1 instead of skipping, naming the directory; with neither it returns when the CLI is absent" {
+  mkdir -p "$BATS_TEST_TMPDIR/fake-bin" "$BATS_TEST_TMPDIR/empty-bin"
+  printf '#!/bin/sh\n' >"$BATS_TEST_TMPDIR/fake-bin/agy"
+  chmod +x "$BATS_TEST_TMPDIR/fake-bin/agy"
+  CI=true run skip_if_cli_installed agy "$BATS_TEST_TMPDIR/fake-bin"
+  assert_failure
+  assert_output --partial "agy is installed in $BATS_TEST_TMPDIR/fake-bin"
+  CI="" KIT_REQUIRE_REAL_TOOLS=1 run skip_if_cli_installed agy "$BATS_TEST_TMPDIR/fake-bin"
+  assert_failure
+  assert_output --partial "$BATS_TEST_TMPDIR/fake-bin"
+  CI=true run skip_if_cli_installed agy "$BATS_TEST_TMPDIR/empty-bin"
+  assert_success
+}
+
 @test "antigravity on and off moves the adapter and keeps edits; on says what leaves for Google; on without the agy CLI warns" {
   echo "# my edit" >>.claude/optional/cross-review-antigravity.sh
   skip_if_cli_installed agy

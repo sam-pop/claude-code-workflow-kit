@@ -13,7 +13,7 @@ Status: ADOPTED. This is the one file the planner, writer and reviewer cite. Eve
 
 ## Configuration
 
-- Scripts read environment variables only where their header documents them (`BASE_BRANCH`, `CROSS_REVIEW_ORDER`, `CROSS_REVIEW_MODE`, `CROSS_REVIEW_HIGH_BOTH_UNTIL`, `CROSS_REVIEW_BUDGET`, `DOCTOR_SKIP_PATHS`, `KIT_EXTRAS_REPO`, `CLAUDE_PROJECT_DIR` for hooks). No secrets anywhere in the kit.
+- Scripts read environment variables only where their header documents them (`BASE_BRANCH`, `CROSS_REVIEW_ORDER`, `CROSS_REVIEW_MODE`, `CROSS_REVIEW_HIGH_BOTH_UNTIL`, `CROSS_REVIEW_BUDGET`, `CROSS_REVIEW_CODEX_BIN`, `CROSS_REVIEW_AGY_BIN`, `DOCTOR_SKIP_PATHS`, `KIT_EXTRAS_REPO`, `CLAUDE_PROJECT_DIR` for hooks). No secrets anywhere in the kit.
 
 ## Errors
 

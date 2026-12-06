@@ -14,7 +14,8 @@
 # as its value. A prompt that is not valid UTF-8 is not sent (reported unavailable). stdout is NDJSON step_update
 # events ending in {"event":"result","result":{...}}; the inner object has the fields of `--output-format json`
 # (status, response, error, num_turns, usage, finished_reason, denied_actions) and is classified from the last
-# such line. The seat's own size limit (MAX_BYTES) is the only cap on the prompt. Every tool is denied in print
+# such line. A prompt over 180000 bytes is not sent (agy truncates a longer message without saying so); the
+# seat's own limit (MAX_BYTES, 600 KB) comes first. Every tool is denied in print
 # mode already (no permissions.allow); the settings also carry an explicit deny rule for each action agy knows
 # (command, read_file, write_file, mcp, read_url; probed on 1.5.25, where `file` and `url` are rejected as
 # unknown). Never add an allow or ask rule here. Before each run `agy usage` (no model call, no repository
@@ -22,7 +23,7 @@
 # Both agy calls (usage and the review) run with HOME=<out-dir>/home, a private directory inside the seat's
 # temporary directory: agy then starts no MCP server and loads no plugin, hook or user setting of the real agy
 # home (a server that never connects hangs print mode), and its own state and conversation history end up in
-# that directory and are deleted with the run. Where $HOME/Library/Keychains exists (macOS: the login keychain is
+# that directory and are deleted with the run (checked on agy 1.5.25: nothing is written under the real ~/.gemini). Where $HOME/Library/Keychains exists (macOS: the login keychain is
 # found through HOME) the private home links only that; nothing is linked elsewhere, and a Linux sign-in kept
 # under the real HOME is untested. HOME reaches agy through the runner's env file (run_limited's seventh argument),
 # so argv holds only the agy path and its flags. The CLI is found by find_cli (the seat).
@@ -154,7 +155,7 @@ PY
 }
 
 adapter_run() {
-  local prompt=$1 empty=$2 out=$3 limit=$4 start=$SECONDS bin rc rest ptimeout k v earliest="" spent="" spent_reset=""
+  local prompt=$1 empty=$2 out=$3 limit=$4 start=$SECONDS size bin rc rest ptimeout k v earliest="" spent="" spent_reset=""
   local seen=0
   put "$out" title Antigravity
   put "$out" model agy-default
@@ -166,8 +167,18 @@ adapter_run() {
     put "$out" reason "not installed"
     return 0
   fi
+  # agy accepts a longer stream-json message but silently cuts it (probed on 1.5.25: 263981 bytes in, the first
+  # ~187650 seen by the model, which then reviewed a truncated diff), so a longer prompt is not sent at all.
+  size=$(wc -c <"$prompt" | tr -d ' ')
+  if ((size > 180000)); then
+    put "$out" status unavailable
+    put "$out" handed no
+    put "$out" reason "prompt $size bytes over agy's 180000-byte message limit (agy truncates longer input)"
+    return 0
+  fi
   # The one stream-json message agy reads on stdin. Strict decoding: a prompt that is not valid UTF-8 would
-  # be changed on the way, so it is not sent (the seat itself only produces valid UTF-8).
+  # be changed on the way, so it is not sent. A diff is decoded by the seat with replacement characters, so it
+  # always passes; a plan file is written as it is, so a plan with invalid UTF-8 ends here.
   python3 -I - "$prompt" "$out/stdin.jsonl" <<'PY'
 import json, sys
 try:
@@ -192,7 +203,12 @@ PY
   if [[ -d "${HOME:-/nonexistent}/Library/Keychains" ]]; then
     mkdir -p "$out/home/Library" && ln -s "$HOME/Library/Keychains" "$out/home/Library/Keychains"
   fi
-  printf 'HOME=%s\0' "$out/home" >"$out/env.z"
+  if ! printf 'HOME=%s\0' "$out/home" 2>/dev/null >"$out/env.z"; then
+    put "$out" status unavailable
+    put "$out" handed no
+    put "$out" reason "cannot prepare the agy home"
+    return 0
+  fi
   if ((limit < $(scaled 60))); then
     put "$out" status unavailable
     put "$out" handed no
@@ -203,6 +219,12 @@ PY
   printf '%s\0' "$bin" usage >"$out/usage.argv.z"
   run_limited "$(scaled 15)" "$empty" /dev/null "$out/usage.out" "$out/usage.err" "$out/usage.argv.z" "$out/env.z"
   rc=$?
+  if ((rc == 127)); then # not started: agy cannot be executed, or the runner refused its env file
+    put "$out" status unavailable
+    put "$out" handed no
+    put "$out" reason "agy could not be started (exit 127)"
+    return 0
+  fi
   if ((rc != 0)) && grep -Eiq 'authenticat' "$out/usage.out" "$out/usage.err" 2>/dev/null; then
     put "$out" status unavailable
     put "$out" handed no
@@ -242,6 +264,12 @@ PY
     -p= >"$out/argv.z"
   run_limited "$rest" "$empty" "$out/stdin.jsonl" "$out/stdout" "$out/stderr" "$out/argv.z" "$out/env.z"
   rc=$?
+  if ((rc == 127)); then
+    put "$out" status unavailable
+    put "$out" handed no
+    put "$out" reason "agy could not be started (exit 127)"
+    return 0
+  fi
   put "$out" handed yes
   agy_classify "$out/stdout" "$out/stderr" "$rc" "$rest" "$out/report.md" "$earliest" >"$out/class"
   while IFS='=' read -r k v; do

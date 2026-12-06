@@ -5,7 +5,7 @@
 # Codex, agy and gitleaks are stubs (tests/stubs/); "real gitleaks" tests use the pinned binary. The
 # numbered guarantees are the list in docs/rollout.md (Extras, Cross-review seat).
 
-# shellcheck disable=SC2153,SC2016  # KIT and TARGET come from helpers.bash; $-strings are literal commands under test
+# shellcheck disable=SC2153,SC2016,SC2030,SC2031  # KIT and TARGET come from helpers.bash; $-strings are literal commands under test
 load helpers
 bats_require_minimum_version 1.5.0
 
@@ -115,6 +115,69 @@ real_gitleaks() {
   done
   assert_equal "$(codex_calls)" 0
   [[ ! -e "$STUB_LOG/gitleaks.log" ]]
+}
+
+@test "CROSS_REVIEW_CODEX_BIN wins over a codex on PATH: the variable's stub runs and the PATH one never does" {
+  mkdir -p "$BATS_TEST_TMPDIR/pathbin" "$BATS_TEST_TMPDIR/varbin"
+  printf '#!/bin/sh\necho ran >"$STUB_LOG/codex.on-path"\nexit 1\n' >"$BATS_TEST_TMPDIR/pathbin/codex"
+  printf '#!/bin/sh\necho ran >"$STUB_LOG/codex.from-var"\nexec "%s" "$@"\n' "$REPO_ROOT/tests/stubs/codex" >"$BATS_TEST_TMPDIR/varbin/codex"
+  chmod +x "$BATS_TEST_TMPDIR/pathbin/codex" "$BATS_TEST_TMPDIR/varbin/codex"
+  export PATH="$BATS_TEST_TMPDIR/pathbin:$PATH"
+  [[ "$(command -v codex)" == "$BATS_TEST_TMPDIR/pathbin/codex" ]]
+  echo change >>src/app.txt
+  CROSS_REVIEW_CODEX_BIN="$BATS_TEST_TMPDIR/varbin/codex" run seat high
+  assert_success
+  [[ -f "$STUB_LOG/codex.from-var" ]]
+  [[ ! -e "$STUB_LOG/codex.on-path" ]]
+}
+
+@test "a codex found on PATH inside the repository is never run: the seat falls through to ~/.local/bin, or to not installed" {
+  path_without codex
+  mkdir -p "$PWD/bin"
+  printf '#!/bin/sh\necho ran >"%s/codex.in-repo"\nexit 0\n' "$STUB_LOG" >bin/codex
+  chmod +x bin/codex
+  export PATH="$PWD/bin:$PATH"
+  [[ "$(command -v codex)" == "$PWD/bin/codex" ]]
+  echo change >>src/app.txt
+  run seat high
+  assert_failure 6
+  assert_output --partial "- codex: unavailable (not installed)"
+  [[ ! -e "$STUB_LOG/codex.in-repo" ]]
+  mkdir -p "$HOME/.local/bin"
+  ln -s "$REPO_ROOT/tests/stubs/codex" "$HOME/.local/bin/codex"
+  run seat high
+  assert_success
+  assert_line --index 0 --regexp '^## Codex review: '
+  assert_equal "$(codex_calls)" 1
+  [[ ! -e "$STUB_LOG/codex.in-repo" ]]
+}
+
+@test "extras.sh find-cli follows the seat: an in-repo PATH hit is not a find" {
+  path_without codex
+  mkdir -p "$PWD/bin"
+  printf '#!/bin/sh\nexit 0\n' >bin/codex
+  chmod +x bin/codex
+  PATH="$PWD/bin:$PATH" run scripts/cross-review.sh find-cli codex
+  assert_success
+  assert_output ""
+}
+
+@test "a plan file with a Latin-1 byte is not sent to Antigravity (not valid UTF-8, unavailable, agy not called), and codex still reviews it in fallback" {
+  both_on
+  printf '# Blueprint\nStep 1: caf\351 cache.\n' >plan.md
+  git add -A && git commit -qm plan && publish
+  CROSS_REVIEW_ORDER=antigravity,codex run seat plan plan.md
+  assert_success
+  assert_line --index 0 --regexp '^## Codex plan review: '
+  assert_line --index 1 --regexp 'antigravity: unavailable \(prompt is not valid UTF-8\)'
+  assert_equal "$(agy_calls)" 0
+  assert_equal "$(codex_calls)" 1
+}
+
+@test "an unknown mode prints the usage, which lists find-cli" {
+  run scripts/cross-review.sh bogus
+  assert_failure 2
+  assert_output --partial "find-cli <codex|agy>"
 }
 
 @test "codex the only provider and not installed: exit 6, the owed record says not installed, nothing is sent (guarantee 1)" {

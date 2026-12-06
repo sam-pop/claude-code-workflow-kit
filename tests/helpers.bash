@@ -1,6 +1,6 @@
 # Shared setup for the kit's bats tests. Load with: load helpers
 # Every test gets its own HOME and git config, no network, and stubs on PATH for codex, agy, gitleaks,
-# timeout, uname and claude only where a test asks for them (use_stub).
+# timeout and claude only where a test asks for them (use_stub).
 
 REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
 
@@ -88,12 +88,20 @@ use_stub() {
   case ":$PATH:" in *":$d:"*) ;; *) export PATH="$d:$PATH" ;; esac
 }
 
-# Skip when a real CLI sits in a place the seat searches beyond PATH (/opt/homebrew/bin, /usr/local/bin), so a test
-# of "not installed" means what it says. CI machines have neither.
+# A real CLI in a place the seat searches beyond PATH (/opt/homebrew/bin, /usr/local/bin) would make a test of "not
+# installed" mean something else: skip it on a developer machine, but fail in CI (CI is set) and with
+# KIT_REQUIRE_REAL_TOOLS=1, where a skip would hide the test for good. skip_if_cli_installed <name> [<dir>...]
 skip_if_cli_installed() {
-  local d
-  for d in /opt/homebrew/bin /usr/local/bin; do
-    [[ -x "$d/$1" ]] && skip "$1 is installed in $d, where the seat looks beyond PATH"
+  local d name=$1
+  shift
+  (($#)) || set -- /opt/homebrew/bin /usr/local/bin
+  for d in "$@"; do
+    [[ -x "$d/$name" ]] || continue
+    if [[ -n "${CI:-}" || "${KIT_REQUIRE_REAL_TOOLS:-}" == 1 ]]; then
+      fail "$name is installed in $d, where the seat looks beyond PATH, so this test cannot tell \"not installed\"; remove it from this runner"
+      return 1
+    fi
+    skip "$name is installed in $d, where the seat looks beyond PATH"
   done
   return 0
 }

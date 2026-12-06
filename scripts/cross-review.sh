@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Second-opinion review by another model family (the cross-review seat), for the cross-reviewer agent.
-# Usage: scripts/cross-review.sh <high [base] | release [from-ref] | plan <file> | guard>
+# Usage: scripts/cross-review.sh <high [base] | release [from-ref] | plan <file> | guard | find-cli <codex|agy>>
 #   high [base]       the working tree against the merge-base with <base> (default: the base branch)
 #   release [from]    from <from-ref> (default: the newest tag on the base branch) to HEAD
 #   plan <file>       a planner's blueprint saved at <file> (a relative *.md path inside the repo, not
@@ -377,7 +377,8 @@ put() {
 # res <out-dir> <key>: the last value an adapter put under the key.
 res() { sed -n "s/^$2=//p" "$1/result" 2>/dev/null | tail -n 1; }
 
-# run_limited <secs> <cwd> <stdin-file> <stdout-file> <stderr-file> <argv.z> [<env.z>]
+# run_limited <secs> <cwd> <stdin-file> <stdout-file> <stderr-file> <argv.z> [<env.z>] (an env.z that is
+# unreadable or holds no KEY=VALUE entry gives 127 and starts nothing)
 # Runs the NUL-separated command in argv.z in a new session with the three streams on files, never pipes, so
 # the prompt is in no shell variable. The process group's id is in <dir of stdout-file>/pid while it runs.
 # At the limit the group gets SIGTERM, 5 s later SIGKILL, and the exit status is 124. A command that cannot
@@ -389,11 +390,21 @@ import os, signal, subprocess, sys, time
 secs, cwd, fin, fout, ferr, argvz = sys.argv[1:7]
 env = None  # the optional env.z: NUL-separated KEY=VALUE entries applied over the environment
 if len(sys.argv) > 7:
+    # An env file that cannot be read or holds no entry starts nothing (127): the caller asked for an
+    # environment, and running without it would run the command with the real one (the real HOME).
+    try:
+        data = open(sys.argv[7], "rb").read()
+    except OSError:
+        sys.exit(127)
     env = dict(os.environ)
-    for kv in open(sys.argv[7], "rb").read().split(b"\0"):
+    n = 0
+    for kv in data.split(b"\0"):
         k, eq, v = kv.partition(b"=")
         if eq and k:
             env[os.fsdecode(k)] = os.fsdecode(v)
+            n += 1
+    if n == 0:
+        sys.exit(127)
 pidf = os.path.join(os.path.dirname(fout), "pid")
 p = None
 pending = []  # a signal that arrives before Popen has returned is acted on right after
@@ -484,7 +495,7 @@ case "$MODE" in
   guard) guard ;;
   high | release | plan | find-cli) ;;
   *)
-    sed -n '2,9p' "$0" >&2
+    sed -n '2,11p' "$0" >&2
     exit 2
     ;;
 esac
@@ -501,14 +512,19 @@ badcfg() {
 }
 # CROSS_REVIEW_CODEX_BIN and CROSS_REVIEW_AGY_BIN: when set, an absolute path to an executable that does not
 # resolve inside the repository (a repository's own settings could otherwise point the seat at its own file).
+# in_repo <path>: succeeds when the path resolves (symlinks followed) to the repository or inside it.
+in_repo() {
+  local real root
+  real=$(python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1") || return 0 # unresolvable: treat as inside
+  root=$(pwd -P)
+  [[ "$real" == "$root" || "$real" == "$root"/* ]]
+}
 cli_bin_check() { # variable name
-  local v real root
+  local v
   [[ -n "${!1+x}" ]] || return 0
   v="${!1}"
   [[ "$v" == /* && -f "$v" && -x "$v" ]] || badcfg "$1 must be an absolute path to an executable (got: $(safe_name <<<"$v"))"
-  real=$(python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$v") || badcfg "$1 cannot be resolved"
-  root=$(pwd -P)
-  [[ "$real" != "$root" && "$real" != "$root"/* ]] || badcfg "$1 resolves inside the repository ($(safe_name <<<"$real")); point it at an installed CLI"
+  ! in_repo "$v" || badcfg "$1 resolves inside the repository; point it at an installed CLI"
 }
 cli_bin_check CROSS_REVIEW_CODEX_BIN
 cli_bin_check CROSS_REVIEW_AGY_BIN
@@ -526,7 +542,7 @@ find_cli() {
     return 0
   fi
   bin=$(command -v "$1" 2>/dev/null)
-  if [[ "$bin" == /* && -f "$bin" && -x "$bin" ]]; then
+  if [[ "$bin" == /* && -f "$bin" && -x "$bin" ]] && ! in_repo "$bin"; then # a PATH entry inside the repo is not a CLI
     echo "$bin"
     return 0
   fi
