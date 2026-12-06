@@ -227,10 +227,10 @@ kit_version() { sed -n 's/^## \[\([0-9.]*\)\].*/\1/p' "$KIT/CHANGELOG.md" | head
   assert_line --regexp '^retired: +docs/glossary\.md '
   [[ "$(grep -c '^retired:' <<<"$output")" == 2 ]]
   refute_line --regexp '^new: +\.claude/optional/codex-reviewer.md'
-  # 1.5 to 1.8 add exactly these files: verify-review arrives off, metrics on; the retired stop-warning
-  # and stuck detector are not offered.
+  # 1.5 to 1.9 add exactly these files: verify-review and the roadmap module arrive off, metrics on; the
+  # retired stop-warning and stuck detector are not offered.
   assert_equal "$(grep -E '^new: ' <<<"$output" | awk '{print $2}' | sort | tr '\n' ' ')" \
-    ".claude/optional/verify-review.sh .github/dependabot.yml scripts/extras.sh scripts/review-stats.sh "
+    ".claude/optional/roadmap/README.md .claude/optional/roadmap/cleanup.sh .claude/optional/roadmap/extract-prompt.md .claude/optional/roadmap/merge-when-green.sh .claude/optional/roadmap/roadmap.py .claude/optional/roadmap/roadmap.sh .claude/optional/roadmap/templates/ROADMAP.md .claude/optional/roadmap/templates/RULES.md .claude/optional/roadmap/templates/project.config.yml .claude/optional/verify-review.sh .github/dependabot.yml scripts/extras.sh scripts/review-stats.sh "
   [[ ! -e "$TARGET/scripts/stuck-detect.sh" && ! -e "$TARGET/.claude/optional/stuck-detect.sh" ]]
   assert_line --regexp '^(current|replaced): +scripts/set-models\.sh$'
   assert_line --regexp '\.claude/agents/codex-reviewer\.md'
@@ -241,7 +241,8 @@ kit_version() { sed -n 's/^## \[\([0-9.]*\)\].*/\1/p' "$KIT/CHANGELOG.md" | head
   assert_output "codex: on
 profiles: on
 verify-review: off
-metrics: on"
+metrics: on
+roadmap: off"
 }
 
 # A repo installed from kit 1.5 (tag v1.5 = 85094b7), committed, without tailoring.
@@ -285,7 +286,8 @@ installed_from_15() {
   assert_output "codex: off
 profiles: on
 verify-review: on
-metrics: on"
+metrics: on
+roadmap: off"
   # the manifest keys extras by their .claude/optional/ path
   run grep -cE '  (scripts|\.claude/agents)/(verify-review|set-models|review-stats)\.sh$' "$TARGET/.claude/kit-manifest"
   assert_output 0
@@ -317,9 +319,10 @@ metrics: on"
   assert_line --regexp '^retired: +scripts/stuck-detect\.sh +\(no longer in the kit; not deleted\)$'
   refute_line --regexp '^retired: +\.claude/optional/'
   [[ "$(grep -c '^retired:' <<<"$output")" == 2 ]]
-  # the Stop hook makes settings.json differ from the kit's copy; the kit's copy did not change, so it stays
-  assert_line --regexp '^tailored \(kit unchanged\): +\.claude/settings\.json '
-  [[ ! -e "$TARGET/.claude/settings.json.kit" ]]
+  # the Stop hook makes settings.json differ from the kit's copy, and 1.9 added the roadmap deny rules to
+  # the kit's copy: the repo's file stays as it is and the kit's copy comes beside it
+  assert_line --regexp '^tailored: +\.claude/settings\.json '
+  [[ -f "$TARGET/.claude/settings.json.kit" ]]
   after=$(cd "$TARGET" && sha256sum scripts/check-stamp.sh scripts/stuck-detect.sh .claude/settings.json 2>/dev/null || shasum -a 256 scripts/check-stamp.sh scripts/stuck-detect.sh .claude/settings.json)
   assert_equal "$after" "$before"
   grep -q 'check-stamp.sh' "$TARGET/.claude/settings.json"
@@ -835,4 +838,135 @@ tailored_conventions_and_newer_kit() {
   assert_output --partial '`old/legit-file.md`'
   assert_output --partial "1 manifest entries with unexpected characters not shown"
   assert_output --regexp "# Kit upgrade: unknown to "
+}
+
+# The roadmap module is the one extra that is a directory: dormant in .claude/optional/roadmap/,
+# active in scripts/roadmap/ while the extra is on.
+
+@test "fresh install: the roadmap module arrives dormant, as a directory, with nothing at scripts/roadmap" {
+  mk_target
+  run "$KIT/scripts/install.sh" "$TARGET"
+  assert_success
+  [[ -x "$TARGET/.claude/optional/roadmap/roadmap.sh" && -f "$TARGET/.claude/optional/roadmap/README.md" ]]
+  [[ ! -e "$TARGET/scripts/roadmap" ]]
+  grep -q '  \.claude/optional/roadmap/roadmap\.sh$' "$TARGET/.claude/kit-manifest"
+}
+
+@test "upgrade: with the roadmap module on, a file new in the kit lands in scripts/roadmap/, never beside it in .claude/optional/roadmap/ (no both)" {
+  installed_target
+  (cd "$TARGET" && extras_on roadmap) >/dev/null
+  mk_kit2
+  echo "# newer" >>"$KIT2/template/.claude/optional/roadmap/README.md"
+  mkdir -p "$KIT2/template/.claude/optional/roadmap/templates"
+  echo "seed" >"$KIT2/template/.claude/optional/roadmap/templates/seed.yml"
+  commit_kit2
+  run "$KIT2/scripts/install.sh" --upgrade "$TARGET"
+  assert_success
+  assert_line --regexp '^replaced: +scripts/roadmap/README\.md$'
+  assert_line --regexp '^new: +scripts/roadmap/templates/seed\.yml$'
+  [[ -f "$TARGET/scripts/roadmap/templates/seed.yml" && ! -e "$TARGET/.claude/optional/roadmap" ]]
+  run bash "$TARGET/scripts/extras.sh" status
+  assert_line "roadmap: on"
+  refute_output --partial "both"
+  grep -q '  \.claude/optional/roadmap/templates/seed\.yml$' "$TARGET/.claude/kit-manifest"
+}
+
+@test "upgrade: a roadmap module that is off stays dormant, and a file new in the kit lands in .claude/optional/roadmap/" {
+  installed_target
+  mk_kit2
+  echo "seed" >"$KIT2/template/.claude/optional/roadmap/newfile.md"
+  commit_kit2
+  run "$KIT2/scripts/install.sh" --upgrade "$TARGET"
+  assert_success
+  assert_line --regexp '^new: +\.claude/optional/roadmap/newfile\.md$'
+  [[ ! -e "$TARGET/scripts/roadmap" ]]
+}
+
+@test "upgrade: a repo's own scripts/roadmap/ is never adopted: the module arrives dormant and extras.sh reports both" {
+  installed_target
+  # a repo from before the module: no roadmap keys in the manifest, its own scripts/roadmap/
+  rm -r "$TARGET/.claude/optional/roadmap"
+  grep -v '\.claude/optional/roadmap/' "$TARGET/.claude/kit-manifest" >"$BATS_TEST_TMPDIR/m"
+  cp "$BATS_TEST_TMPDIR/m" "$TARGET/.claude/kit-manifest"
+  mkdir -p "$TARGET/scripts/roadmap"
+  echo "mine" >"$TARGET/scripts/roadmap/own.sh"
+  run "$KIT/scripts/install.sh" --upgrade "$TARGET"
+  assert_success
+  assert_line --regexp '^new: +\.claude/optional/roadmap/roadmap\.sh$'
+  assert_equal "$(cat "$TARGET/scripts/roadmap/own.sh")" "mine"
+  [[ ! -e "$TARGET/scripts/roadmap/roadmap.sh" ]]
+  run bash "$TARGET/scripts/extras.sh" status
+  assert_failure 1
+  assert_output --partial "warn: roadmap: both"
+}
+
+@test "upgrade: a repo's own unrelated scripts/roadmap/ is never adopted even when the manifest lists the module and the dormant directory is gone (F11)" {
+  installed_target
+  # the manifest still lists the module, its dormant directory was deleted, and the repo has its own scripts/roadmap/
+  # that holds no roadmap.sh
+  rm -r "$TARGET/.claude/optional/roadmap"
+  mkdir -p "$TARGET/scripts/roadmap"
+  echo "mine" >"$TARGET/scripts/roadmap/own.sh"
+  mk_kit2
+  echo "seed" >"$KIT2/template/.claude/optional/roadmap/newfile.md"
+  commit_kit2
+  run "$KIT2/scripts/install.sh" --upgrade "$TARGET"
+  assert_success
+  assert_line --regexp '^new: +\.claude/optional/roadmap/newfile\.md$'
+  assert_equal "$(ls "$TARGET/scripts/roadmap")" "own.sh"
+  assert_equal "$(cat "$TARGET/scripts/roadmap/own.sh")" "mine"
+}
+
+@test "upgrade: a roadmap module file the repo deleted while the module is on is skipped, not re-added" {
+  installed_target
+  (cd "$TARGET" && extras_on roadmap) >/dev/null
+  rm "$TARGET/scripts/roadmap/README.md"
+  run "$KIT/scripts/install.sh" --upgrade "$TARGET"
+  assert_success
+  assert_line --regexp '^skipped: +scripts/roadmap/README\.md +\(you deleted it\)$'
+  [[ ! -e "$TARGET/scripts/roadmap/README.md" && ! -e "$TARGET/.claude/optional/roadmap" ]]
+}
+
+@test "upgrade: a tailored roadmap module file that is on gets its .kit beside the active file" {
+  installed_target
+  (cd "$TARGET" && extras_on roadmap) >/dev/null
+  echo "# mine" >>"$TARGET/scripts/roadmap/README.md"
+  mk_kit2
+  echo "# newer" >>"$KIT2/template/.claude/optional/roadmap/README.md"
+  commit_kit2
+  run "$KIT2/scripts/install.sh" --upgrade "$TARGET"
+  assert_success
+  assert_line --regexp '^tailored: +scripts/roadmap/README\.md '
+  [[ -f "$TARGET/scripts/roadmap/README.md.kit" && ! -e "$TARGET/.claude/optional/roadmap" ]]
+}
+
+@test "upgrade: a retired roadmap module file that lives at the active path is listed there, and a dormant one at .claude/optional/roadmap/" {
+  installed_target
+  (cd "$TARGET" && extras_on roadmap) >/dev/null
+  printf 'x\n' >"$TARGET/scripts/roadmap/gone.md"
+  printf '%064d  .claude/optional/roadmap/gone.md\n' 0 >>"$TARGET/.claude/kit-manifest"
+  run "$KIT/scripts/install.sh" --upgrade "$TARGET"
+  assert_success
+  assert_line --regexp '^retired: +scripts/roadmap/gone\.md '
+  refute_line --regexp '^retired: +\.claude/optional/roadmap/gone\.md '
+  [[ -f "$TARGET/scripts/roadmap/gone.md" ]]
+  installed_target other
+  printf 'x\n' >"$TARGET/.claude/optional/roadmap/gone.md"
+  printf '%064d  .claude/optional/roadmap/gone.md\n' 0 >>"$TARGET/.claude/kit-manifest"
+  run "$KIT/scripts/install.sh" --upgrade "$TARGET"
+  assert_success
+  assert_line --regexp '^retired: +\.claude/optional/roadmap/gone\.md '
+}
+
+@test "upgrade: a scripts/roadmap that is a symlink leading out of the repo refuses the run and writes nothing outside" {
+  installed_target
+  (cd "$TARGET" && extras_on roadmap) >/dev/null
+  out="$BATS_TEST_TMPDIR/outside"
+  mv "$TARGET/scripts/roadmap" "$out"
+  ln -s "$out" "$TARGET/scripts/roadmap"
+  before=$(cd "$out" && ls)
+  run "$KIT/scripts/install.sh" --upgrade "$TARGET"
+  assert_failure 1
+  assert_output --partial "resolve outside the target"
+  assert_equal "$(cd "$out" && ls)" "$before"
 }

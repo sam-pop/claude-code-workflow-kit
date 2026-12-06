@@ -56,8 +56,26 @@ Record each choice in `docs/decisions.md`. An upgrade keeps each extra as your r
 | `codex` | A Codex second opinion: on the planner's blueprint, on High-risk diffs and before a release. Never blocks. | Sends the plan text, or the diff with 20 lines of context (no repository files), to OpenAI; on client work get the client's OK first. Needs gitleaks and refuses when the change edits its own script. Takes its trusted config only from the base branch (set `BASE_BRANCH` for another, in the session environment, e.g. the `env` block of `.claude/settings.json`); filtered files leave as stored. Not available on Review-only. | `scripts/extras.sh on codex` |
 | `verify-review` | A `### Verification` block on each saved review | None | `scripts/extras.sh on verify-review` |
 | `metrics` | Review-log counts and the agreement rate in `check.sh doctor` | None | `scripts/extras.sh on metrics` |
+| `roadmap` | A GitHub project board, labels and milestones for planning from issues, or a backlog document adopted into issues. Needs `gh` signed in with the `project` scope. | Calls GitHub through `gh`; every write is a dry run unless you pass `--apply` | `scripts/extras.sh on roadmap`, then `scripts/roadmap/roadmap.sh init` |
 
 The profile table (model/effort per agent) and the reasons for it: `docs/rollout.md`, Extras, profiles, and [the research report](https://github.com/sam-pop/claude-code-workflow-kit/blob/main/docs/research/coding-agent-model-effort-combos.md). With **metrics**, spend two weeks logging your current cost and minutes per merged change first, so the kit has a baseline to beat; the kill criteria are in `docs/rollout.md`, metrics.
+
+### Roadmap module
+
+With the **roadmap** extra on, GitHub issues and a project board hold the backlog. The module's own guide, with every config key and exit code, is `scripts/roadmap/README.md`; the rules agents follow are in `docs/rollout.md`, Extras, roadmap. Every GitHub write is a dry run until you add `--apply`.
+
+```bash
+scripts/extras.sh on roadmap
+scripts/roadmap/roadmap.sh init                       # copies project.config.yml, docs/ROADMAP.md, docs/RULES.md
+scripts/roadmap/roadmap.sh check --offline            # after you fill in project.config.yml
+gh auth refresh -s project                            # the board needs the project scope
+```
+
+- **New repo: bootstrap.** `scripts/roadmap/roadmap.sh bootstrap` shows what it would create; `bootstrap --apply` creates the labels, milestones and a board linked to the repo, with Priority, Effort and Workstream fields. A second `--apply` changes nothing. It ends with a list of steps only you can do and exits 3 while any remain.
+- **Existing backlog: adopt.** `roadmap.sh adopt extract docs/TODO.md` reads the file with a model (the text leaves for the model vendor; not for files with secrets) and writes a plan and `import.json` into `data_dir`. Read the plan and edit `import.json`, then `adopt import --apply` creates one issue per entry on the board, and `adopt freeze docs/TODO.md --apply` marks the file as frozen with a link to each issue. Rerunning any step changes nothing.
+- **Merge.** `scripts/roadmap/merge-when-green.sh <pr> <sha-prefix>` shows the checks; add `--apply` to wait for them and merge. It merges only the head you named, and only when the same checks have passed on two polls in a row (a pull request with no checks never merges; skipped checks count as passed). Agents are denied it, the dry run included, as a guard against accidents, not attacks: you run it. Make the checks that matter required in branch protection.
+- **Clean up.** `scripts/roadmap/cleanup.sh` shows the worktrees and local branches whose work has landed; `--apply` removes them. Agents are denied `--apply` (the dry run is allowed).
+- **By hand, once.** In the board's settings, rename Status Todo to Triage and add Next, In progress, In review, Blocked and Parked; on its Workflows page, set up auto-add (filter `is:issue is:open`) and the Status workflows. The module never changes a Status option, so these stay yours. `bootstrap` prints the exact list; `roadmap.sh check` exits 0 when none remain.
 
 ## Daily
 
@@ -69,6 +87,10 @@ The profile table (model/effort per agent) and the reasons for it: `docs/rollout
 | A Review-only PR | In the review workspace: "Review PR #42 in <repo>." |
 | A High-risk change (auth, money, personal data, secrets, migrations, `.claude/` `scripts/` CI) | "Run the planner, the writer, then the reviewer at the High tier (see `docs/rollout.md`, Risk tiers)." If the codex extra is on, add: "then the codex-reviewer." |
 | A release (Shared, Review-only) | "Run codex-reviewer in release mode (if on), then the security auditor, and write the report to docs/security.md." After the audit, fill in the `served:` model from `/tasks`. |
+| To start a board for a new repo | "Run scripts/roadmap/roadmap.sh bootstrap, show me the output, then apply it when I say go." (roadmap extra) |
+| To move an old TODO file into issues | "Run roadmap.sh adopt extract on docs/TODO.md and show me the plan." Review `import.json`, then "import it with --apply, then freeze the file." (roadmap extra) |
+| To work an issue | "Work on issue #42." The agent follows the roadmap protocol (`docs/rollout.md`, Extras, roadmap). (roadmap extra) |
+| To merge a reviewed pull request | You run `scripts/roadmap/merge-when-green.sh <pr> <sha> --apply`; agents are denied it. (roadmap extra) |
 | To decide an open item | "O7 is decided: <decision>. Record it." |
 
 What comes back:

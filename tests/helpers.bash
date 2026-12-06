@@ -33,7 +33,7 @@ isolate() {
   git config --global protocol.file.allow always
   git config --global commit.gpgsign false
   unset CLAUDE_CODE_EFFORT_LEVEL CLAUDE_CODE_SUBAGENT_MODEL_FORCE GITLEAKS_CONFIG GITLEAKS_CONFIG_TOML \
-    CLAUDE_PROJECT_DIR BASE_BRANCH DOCTOR_SKIP_PATHS KIT_EXTRAS_REPO
+    CLAUDE_PROJECT_DIR BASE_BRANCH DOCTOR_SKIP_PATHS KIT_EXTRAS_REPO ROADMAP_GH_TIMEOUT ROADMAP_WAIT_SCALE
   STUB_LOG="$BATS_TEST_TMPDIR/stub-log"
   mkdir -p "$STUB_LOG"
   export STUB_LOG
@@ -136,4 +136,11 @@ extras_on() {
   local x
   for x in "$@"; do bash scripts/extras.sh on "$x" >/dev/null || return 1; done
   git add -A && git commit -qm "extras on: $*"
+}
+
+# An installed target with the roadmap extra on and committed; the shell is left in it. Sets TARGET.
+roadmap_target() {
+  installed_target "${1:-target}"
+  cd "$TARGET" || return 1
+  extras_on roadmap
 }

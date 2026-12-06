@@ -2,17 +2,19 @@
 # Switch the kit's opt-in extras on and off, and say which are on.
 # Usage: scripts/extras.sh <status | on <name> | off <name>>
 #   status   one line per extra (<name>: on | off | not installed), then a warn: line for each
-#            extra with a copy in both places, codex on without the codex CLI, and CODEX_API_KEY in
-#            a workflow
+#            extra with a copy in both places, codex on without the codex CLI, CODEX_API_KEY in
+#            a workflow, and, while roadmap is on, gh missing and project.config.yml missing or
+#            failing `roadmap.sh check --offline`
 #   on, off  move the extra's file between .claude/optional/ (off) and its active path (on:
-#            .claude/agents/<file>.md, scripts/<file>.sh)
-# Extras (docs/rollout.md, Extras), one file each:
+#            .claude/agents/<file>.md, scripts/<file>.sh, scripts/roadmap/ for roadmap)
+# Extras (docs/rollout.md, Extras), one file each except roadmap, a directory:
 #   codex          .claude/agents/codex-reviewer.md
 #   profiles       scripts/set-models.sh
 #   verify-review  scripts/verify-review.sh
 #   metrics        scripts/review-stats.sh
-# An extra is on when its file is at its active path; core scripts call an extra's script only when
-# it is there. Files are moved, never deleted, so edits to them survive. Nothing here edits
+#   roadmap        scripts/roadmap/ (the whole directory moves)
+# An extra is on when its file or directory is at its active path; core scripts call an extra's
+# script only when it is there. Files are moved, never deleted, so edits to them survive. Nothing here edits
 # .claude/settings.json or scripts/check.sh. stop-warning was retired in 1.8: `on` refuses (exit 1)
 # and `off` has nothing to do (exit 0); a repo's own check-stamp.sh, Stop hook and stamp lines are
 # left as they are.
@@ -21,7 +23,7 @@
 # Exit codes: 0 ok (status: no warnings), 1 refused or failed (status: warnings), 2 usage or unknown extra.
 set -uo pipefail
 cd "${KIT_EXTRAS_REPO:-$(dirname "$0")/..}" || exit 1
-EXTRAS="codex profiles verify-review metrics"
+EXTRAS="codex profiles verify-review metrics roadmap"
 
 usage() {
   sed -n '3p' "$0" | sed 's/^# //' >&2
@@ -29,13 +31,14 @@ usage() {
   exit 2
 }
 
-# The extra's file.
+# The extra's file, or its directory (roadmap).
 file_of() {
   case "$1" in
     codex) echo codex-reviewer.md ;;
     profiles) echo set-models.sh ;;
     verify-review) echo verify-review.sh ;;
     metrics) echo review-stats.sh ;;
+    roadmap) echo roadmap ;;
     *) return 1 ;;
   esac
 }
@@ -116,6 +119,10 @@ switch() { # on|off name
     command -v codex >/dev/null || echo "warn: Codex CLI not installed (see https://learn.chatgpt.com/docs/non-interactive-mode)"
     echo "Codex sees each High-risk diff and the release range, which leave for OpenAI. On client work, get the client's OK first and record it. Not available on Review-only."
   fi
+  if [[ "$want" == on && "$x" == roadmap ]]; then
+    command -v gh >/dev/null || echo "warn: gh (GitHub CLI) is not installed; every roadmap command but init, get, check --offline, adopt extract and adopt freeze needs it"
+    echo "Next: scripts/roadmap/roadmap.sh init (docs/rollout.md, Extras, roadmap)"
+  fi
   return 0
 }
 
@@ -140,6 +147,20 @@ status() {
   if [[ $(where codex-reviewer.md) != off && $(where codex-reviewer.md) != none ]] && ! command -v codex >/dev/null; then
     echo "warn: codex is on but the codex CLI is not installed"
     n=$((n + 1))
+  fi
+  if [[ $(where roadmap) == on ]]; then
+    local err
+    if ! command -v gh >/dev/null; then
+      echo "warn: roadmap: gh (GitHub CLI) is not installed; every roadmap command but init, get, check --offline, adopt extract and adopt freeze needs it"
+      n=$((n + 1))
+    fi
+    if [[ ! -f project.config.yml ]]; then
+      echo "warn: roadmap: project.config.yml is missing; run scripts/roadmap/roadmap.sh init"
+      n=$((n + 1))
+    elif ! err=$(bash scripts/roadmap/roadmap.sh check --offline 2>&1 >/dev/null); then
+      echo "warn: roadmap: project.config.yml is invalid (scripts/roadmap/roadmap.sh check --offline): $(head -1 <<<"$err")"
+      n=$((n + 1))
+    fi
   fi
   if compgen -G ".github/workflows/*.y*ml" >/dev/null && grep -lE 'CODEX_API_KEY' .github/workflows/*.y*ml >/dev/null 2>&1; then
     echo "warn: CODEX_API_KEY in .github/workflows: OpenAI warns against a job-level CODEX_API_KEY where repo code runs"

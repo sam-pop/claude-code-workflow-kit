@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # template/scripts/extras.sh: switching extras on and off (one file each), status, refusals, and the
-# retired stop-warning.
+# retired stop-warning. roadmap is the one extra that is a directory.
 
 # shellcheck disable=SC2153,SC2016  # KIT and TARGET are set by helpers.bash; sed scripts hold literal $
 load helpers
@@ -17,7 +17,8 @@ setup() {
   assert_output "codex: off
 profiles: off
 verify-review: off
-metrics: off"
+metrics: off
+roadmap: off"
 }
 
 @test "both copies exist: on and off exit 1 and move nothing" {
@@ -140,7 +141,8 @@ PY2
   assert_output "codex: off
 profiles: off
 verify-review: off
-metrics: off"
+metrics: off
+roadmap: off"
 }
 
 @test "profiles is one file: on and off move only set-models.sh" {
@@ -156,9 +158,119 @@ metrics: off"
 
 @test "on and off leave .claude/settings.json byte-identical for every extra" {
   cp .claude/settings.json "$BATS_TEST_TMPDIR/before"
-  for x in codex profiles verify-review metrics; do
+  for x in codex profiles verify-review metrics roadmap; do
     bash scripts/extras.sh on "$x" >/dev/null
     bash scripts/extras.sh off "$x" >/dev/null
   done
   cmp .claude/settings.json "$BATS_TEST_TMPDIR/before"
+}
+
+@test "roadmap is a directory extra: on moves the whole directory, off moves it back, and an edit inside survives" {
+  [[ -d .claude/optional/roadmap && ! -e scripts/roadmap ]]
+  echo "# my note" >>.claude/optional/roadmap/README.md
+  run bash scripts/extras.sh on roadmap
+  assert_success
+  assert_output --partial "moved: .claude/optional/roadmap -> scripts/roadmap"
+  [[ -x scripts/roadmap/roadmap.sh && -f scripts/roadmap/README.md && ! -e .claude/optional/roadmap ]]
+  run bash scripts/extras.sh status
+  assert_line "roadmap: on"
+  run bash scripts/extras.sh off roadmap
+  assert_success
+  [[ -x .claude/optional/roadmap/roadmap.sh && ! -e scripts/roadmap ]]
+  run tail -1 .claude/optional/roadmap/README.md
+  assert_output "# my note"
+}
+
+@test "roadmap on prints the next step and warns when gh is missing; with gh present it does not warn" {
+  path_without gh
+  run bash scripts/extras.sh on roadmap
+  assert_success
+  assert_output --partial "scripts/roadmap/roadmap.sh init"
+  assert_output --partial "warn: gh (GitHub CLI) is not installed; every roadmap command but init, get, check --offline, adopt extract and adopt freeze needs it"
+  bash scripts/extras.sh off roadmap >/dev/null
+  mkdir -p "$BATS_TEST_TMPDIR/fakebin"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$BATS_TEST_TMPDIR/fakebin/gh"
+  chmod +x "$BATS_TEST_TMPDIR/fakebin/gh"
+  PATH="$BATS_TEST_TMPDIR/fakebin:$PATH" run bash scripts/extras.sh on roadmap
+  assert_success
+  assert_output --partial "scripts/roadmap/roadmap.sh init"
+  refute_output --partial "warn:"
+}
+
+@test "roadmap with both .claude/optional/roadmap and scripts/roadmap: on and off exit 1 and move nothing; status warns (a repo's own scripts/roadmap is never merged in)" {
+  mkdir -p scripts/roadmap
+  echo "mine" >scripts/roadmap/own.sh
+  run bash scripts/extras.sh on roadmap
+  assert_failure 1
+  assert_output --partial "both .claude/optional/roadmap and scripts/roadmap exist"
+  run bash scripts/extras.sh off roadmap
+  assert_failure 1
+  [[ -f .claude/optional/roadmap/roadmap.sh && -f scripts/roadmap/own.sh ]]
+  [[ ! -e scripts/roadmap/roadmap.sh ]]
+  run bash scripts/extras.sh status
+  assert_failure 1
+  assert_output --partial "warn: roadmap: both"
+}
+
+@test "roadmap on refuses when .claude/optional/roadmap is a symlink to a directory outside the repo; nothing moves" {
+  out="$BATS_TEST_TMPDIR/outside"
+  mv .claude/optional/roadmap "$out"
+  ln -s "$out" .claude/optional/roadmap
+  run bash scripts/extras.sh on roadmap
+  assert_failure 1
+  assert_output --partial ".claude/optional/roadmap resolves outside the repo"
+  [[ -f "$out/roadmap.sh" && ! -e scripts/roadmap ]]
+}
+
+@test "roadmap module: no command, adopt without a subcommand and an unknown command exit 2 with the usage line; the config commands live in roadmap-config.bats, bootstrap in roadmap-bootstrap.bats and adopt in roadmap-adopt.bats" {
+  bash scripts/extras.sh on roadmap >/dev/null
+  for args in "" "adopt" "nope"; do
+    # shellcheck disable=SC2086  # split the argument list on purpose
+    run bash scripts/roadmap/roadmap.sh $args
+    assert_failure 2
+    assert_output --partial "Usage: scripts/roadmap/roadmap.sh"
+  done
+}
+
+# A gh on PATH that does nothing, so status sees the tool.
+fake_gh() {
+  mkdir -p "$BATS_TEST_TMPDIR/fakebin"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$BATS_TEST_TMPDIR/fakebin/gh"
+  chmod +x "$BATS_TEST_TMPDIR/fakebin/gh"
+  export PATH="$BATS_TEST_TMPDIR/fakebin:$PATH"
+}
+
+@test "status with roadmap on: warns when gh is missing, when project.config.yml is missing, and exits 1" {
+  bash scripts/extras.sh on roadmap >/dev/null
+  path_without gh
+  run bash scripts/extras.sh status
+  assert_failure 1
+  assert_line "roadmap: on"
+  assert_output --partial "warn: roadmap: gh (GitHub CLI) is not installed; every roadmap command but init, get, check --offline, adopt extract and adopt freeze needs it"
+  assert_output --partial "warn: roadmap: project.config.yml is missing; run scripts/roadmap/roadmap.sh init"
+}
+
+@test "status with roadmap on: an invalid config is a warning that names the first error" {
+  bash scripts/extras.sh on roadmap >/dev/null
+  fake_gh
+  printf 'version: 1\nbogus: 1\n' >project.config.yml
+  run bash scripts/extras.sh status
+  assert_failure 1
+  assert_output --partial "warn: roadmap: project.config.yml is invalid (scripts/roadmap/roadmap.sh check --offline): project.config.yml:2: unknown key 'bogus'"
+}
+
+@test "status with roadmap on, gh present and a valid config: no warning, exit 0" {
+  bash scripts/extras.sh on roadmap >/dev/null
+  fake_gh
+  cp "$BATS_TEST_DIRNAME/fixtures/roadmap/valid.yml" project.config.yml
+  run bash scripts/extras.sh status
+  assert_success
+  refute_output --partial "warn:"
+}
+
+@test "status with roadmap off: no roadmap warning even without gh or a config" {
+  path_without gh
+  run bash scripts/extras.sh status
+  assert_success
+  refute_output --partial "warn:"
 }

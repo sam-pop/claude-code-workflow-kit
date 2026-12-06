@@ -24,6 +24,10 @@
       "Bash(gh repo create:*)",
       "Bash(gh repo sync:*)",
       "Bash(npm publish:*)",
+      "Bash(scripts/roadmap/merge-when-green.sh:*)",
+      "Bash(bash scripts/roadmap/merge-when-green.sh:*)",
+      "Bash(scripts/roadmap/cleanup.sh --apply:*)",
+      "Bash(bash scripts/roadmap/cleanup.sh --apply:*)",
       "Read(./.env)",
       "Read(./.env.*)",
       "Read(./**/*.pem)"

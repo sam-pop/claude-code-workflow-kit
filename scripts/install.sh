@@ -8,6 +8,7 @@
 #               write .claude/kit-upgrade.md, the prompt for the merge session
 # Copies template/ as is: kit files are what `git ls-files -- template/` lists in the kit checkout
 # (a plain walk of template/ if it is not one), installed at the same path minus the template/ prefix.
+# The roadmap extra is a directory: .claude/optional/roadmap/ is at scripts/roadmap/ while it is on; an upgrade follows.
 # Reads CHANGELOG.md and scripts/kit-upgrade-prompt.md; never writes to the kit.
 #   --force     upgrade even though a previous merge is unfinished (.claude/kit-upgrade.md or a .kit
 #               file is still there); files with a .kit sibling stay tailored
@@ -121,8 +122,21 @@ NEVER_READD = {"TAILOR.md", "HOW-TO-USE.md"}
 # Extras that older kits ran as core: on upgrade from a manifest without them they arrive on.
 ON_FOR_OLDER = {".claude/optional/review-stats.sh"}  # doctor.sh printed the review stats before 1.6
 
+OPTIONAL = ".claude/optional/"
+
+def module_dir(rel):
+    """The directory extra a file belongs to (.claude/optional/<d>/<rest>), else None."""
+    if not rel.startswith(OPTIONAL):
+        return None
+    d, sep, _ = rel[len(OPTIONAL):].partition("/")
+    return d if sep and d else None
+
 def active_path(rel):
-    """Where an extra's file lives while the extra is on; None for a core file."""
+    """Where an extra's file lives while the extra is on; None for a core file. A directory extra
+    (roadmap) lives whole at scripts/<d>/."""
+    d = module_dir(rel)
+    if d is not None:
+        return "scripts/" + d + "/" + rel[len(OPTIONAL) + len(d) + 1:]
     head, _, name = rel.rpartition("/")
     if head != ".claude/optional":
         return None
@@ -233,6 +247,16 @@ def dst_of(rel):
     never looks at the active path, so a repo's own scripts/set-models.sh is left alone."""
     act = active_path(rel)
     if not upgrade or act is None or present(rel):
+        return rel
+    d = module_dir(rel)
+    if d is not None:
+        # A directory extra is on when the dormant directory is gone and the module's own entry file, one
+        # the old manifest lists, exists at its active path: a file new in the kit then lands beside its
+        # siblings. A repo's own scripts/<d>/ is never adopted (extras.sh reports both and refuses), not
+        # even when the manifest lists the module and the dormant directory was deleted.
+        anchor = OPTIONAL + d + "/roadmap.sh"
+        if not present(OPTIONAL + d) and anchor in old and os.path.isfile(os.path.join(target, active_path(anchor))):
+            return act
         return rel
     if present(act):
         return act

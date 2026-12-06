@@ -2,6 +2,33 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). `scripts/install.sh` reads the version from the first `## [x.y]` heading below.
 
+## [1.9] — unreleased
+
+### Added
+
+- The `roadmap` extra (`scripts/extras.sh on roadmap`): a module for planning work from GitHub issues. It arrives dormant in `.claude/optional/roadmap/` and lives at `scripts/roadmap/` once on. Every GitHub write is a dry run unless you pass `--apply`; the module calls GitHub only through `gh`, creates and links, and never updates or deletes a board field, label or milestone. It needs python3 and `gh` signed in with the `project` scope (`gh auth refresh -s project`).
+  - `roadmap.sh init` copies `project.config.yml`, `docs/ROADMAP.md` and `docs/RULES.md` (never overwriting); `check --offline` validates the config, which is a small subset of YAML that fails closed, with the line of each problem; `get <key>` prints one value.
+  - `roadmap.sh bootstrap [--apply]` creates the labels, milestones and a board linked to the repo with Priority, Effort and Workstream fields. A second `--apply` writes nothing; a cut-off run resumes; a create that failed with no clear answer is checked against GitHub before it is repeated. It never changes the Status field or any field that exists: it ends with the Status and workflow steps a person does by hand and exits 3 while any remain. `check` without `--offline` is the read-only form.
+  - `roadmap.sh adopt extract | import | freeze` turns a TODO or open-items file into one issue per entry on the board, with fields and parent links, then marks the file as frozen with a link to each issue. `import.json` is the plan you review and edit, and can be written by hand. `adopt extract` sends the document's text to the model vendor (default model `haiku`, no tools, outside the repo); `import` and `freeze` never contact a model.
+  - `scripts/roadmap/merge-when-green.sh <pr> <sha-prefix> [--method merge|squash|rebase] [--timeout-min N] [--apply]` merges one pull request only when the same set of checks on its exact head has passed on two polls in a row (and GitHub's overall state is SUCCESS when it gives one), never when there are no checks, and never if the head moved. A check registered later than a poll can still be missed: make the checks that matter required in branch protection.
+  - `scripts/roadmap/cleanup.sh [--apply]` removes merged, clean, idle worktrees under `.claude/worktrees/` and local branches merged into the base branch; everything else is only reported, and no git command runs in a worktree whose `.git` does not point into this repository's own admin directory for it. The dry run lists every action `--apply` would take. `roadmap.sh`, `merge-when-green.sh` and `cleanup.sh` refuse (exit 2) when run from the dormant `.claude/optional/roadmap/`.
+  - The roadmap protocol (start from the issue, branch `<type>/<issue>-<slug>`, one issue per session, no merge by an agent) is in `docs/rollout.md`, Extras, roadmap; `CLAUDE.md` gains one clause pointing to it. The operator guide is the module's `README.md`.
+- `scripts/extras.sh status` warns, while roadmap is on, when `gh` is missing, or `project.config.yml` is missing or fails `roadmap.sh check --offline`; `check.sh doctor` shows those as warnings.
+- `settings.json` denies an agent running `scripts/roadmap/merge-when-green.sh` (every call, the dry run included) or `scripts/roadmap/cleanup.sh --apply`, with and without a leading `bash`. Deny rules prevent accidents, not attacks: other spellings are not covered.
+- Environment variables `ROADMAP_GH_TIMEOUT` (seconds for one `gh` call, default 60) and `ROADMAP_WAIT_SCALE` (a multiplier for every retry wait, default 1) are documented in the module's scripts.
+
+### Changed
+
+- An extra may be a directory. `scripts/extras.sh` moves the whole of `.claude/optional/roadmap/` to `scripts/roadmap/` and back, and refuses (exit 1) when both exist. `scripts/install.sh --upgrade` follows where the repo keeps it: a file new in the kit lands in `scripts/roadmap/` while the module is on, and a repo's own `scripts/roadmap/` is never adopted, even when the manifest lists the module and its dormant directory was deleted (it is the module's own `roadmap.sh` at `scripts/roadmap/` that marks it on).
+- `TAILOR.md` says to leave roadmap off while tailoring.
+
+### Upgrade notes
+
+- The module arrives dormant: nothing changes until you run `scripts/extras.sh on roadmap`. Once you copy the seeds with `init`, they are yours and are never overwritten.
+- `.claude/settings.json` gains four deny rules, so a tailored copy comes with a `.kit` file: merge the four `scripts/roadmap/` lines into `permissions.deny`. `CLAUDE.md` gains one clause in the Workflow paragraph on extras; merge it into a tailored copy. `scripts/extras.sh` and `docs/rollout.md` are replaced unless you changed them.
+- A repo that already has its own `scripts/roadmap/` keeps it; `scripts/extras.sh status` warns that both copies exist and `on roadmap` refuses until you keep one.
+- If this repo uses the module, record it in `docs/decisions.md`; the upgrade session runs `scripts/extras.sh on roadmap` again when it is recorded.
+
 ## [1.8.2] — 2026-12-03
 
 ### Added

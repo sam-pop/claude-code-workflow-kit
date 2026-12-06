@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Stub of the GitHub CLI for tests: runs tests/fixtures/fake_gh.py, a fake GitHub kept in $STUB_GH_STATE.
+# It logs every call to $STUB_LOG/gh.jsonl and fails on demand ($STUB_GH_FAIL); both are documented in
+# fake_gh.py. use_stub symlinks this file, so resolve the link before looking for the fixtures.
+src=${BASH_SOURCE[0]}
+while [[ -L "$src" ]]; do
+  dir=$(cd "$(dirname "$src")" && pwd)
+  src=$(readlink "$src")
+  [[ "$src" == /* ]] || src="$dir/$src"
+done
+here=$(cd "$(dirname "$src")" && pwd)
+exec python3 -I "$here/../fixtures/fake_gh.py" "$@"

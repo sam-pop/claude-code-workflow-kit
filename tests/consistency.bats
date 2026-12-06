@@ -41,7 +41,7 @@ shell_files() { git ls-files -co --exclude-standard -- '*.sh' '*.bash' '*.bats' 
 }
 
 @test "scripts are executable in the working tree and in the index" {
-  for f in template/scripts/*.sh template/.claude/optional/*.sh scripts/install.sh scripts/tools.sh tests/stubs/*; do
+  for f in template/scripts/*.sh template/.claude/optional/*.sh template/.claude/optional/roadmap/*.sh scripts/install.sh scripts/tools.sh tests/stubs/*; do
     [[ -x "$f" ]] || fail "$f is not executable"
     mode=$(git ls-files -s -- "$f" | awk '{print $1}')
     [[ -z "$mode" || "$mode" == 100755 ]] || fail "$f has mode $mode in the index"
@@ -116,6 +116,27 @@ PY
   assert_output ""
 }
 
+@test "roadmap.py is Python 3.8 syntax and imports only allowed standard-library modules" {
+  run python3 -I - <<'PY'
+import ast
+path = "template/.claude/optional/roadmap/roadmap.py"
+tree = ast.parse(open(path, encoding="utf-8").read(), filename=path, feature_version=(3, 8))
+# Modules that exist in the 3.8 standard library; a new one is added here on purpose, not by accident.
+allowed = {"datetime", "errno", "fnmatch", "hashlib", "json", "os", "re", "shutil", "subprocess", "sys", "tempfile", "time"}
+for node in ast.walk(tree):
+    if isinstance(node, ast.Import):
+        mods = [a.name.split(".")[0] for a in node.names]
+    elif isinstance(node, ast.ImportFrom):
+        mods = ["." * node.level + (node.module or "")]
+    else:
+        continue
+    for m in mods:
+        if m not in allowed:
+            print(f"{path}:{node.lineno}: import of {m!r} is not in the allowed list")
+PY
+  assert_output ""
+}
+
 @test "no GNU-only alternation (\| in a basic regex) in grep or sed: BSD tools on macOS read it literally" {
   run python3 - <<'PY'
 import re, subprocess
@@ -172,13 +193,28 @@ PY
   done <tests/fixtures/kit-1.4-files.txt
 }
 
-@test "every extra's file in extras.sh exists in template/.claude/optional/, and nothing else is there" {
-  listed=$(sed -n '/^file_of() {/,/^}/p' template/scripts/extras.sh | grep -oE '[a-z-]+\.(sh|md)' | sort)
+@test "every extra's file or directory in extras.sh exists in template/.claude/optional/, and nothing else is there" {
+  listed=$(sed -n '/^file_of() {/,/^}/p' template/scripts/extras.sh | sed -n 's/^ *[a-z-]*) echo \([A-Za-z.-]*\) ;;$/\1/p' | sort)
   [[ -n "$listed" ]]
-  assert_equal "$(cd template/.claude/optional && find . -type f | sed 's#^\./##' | sort)" "$listed"
+  assert_equal "$(cd template/.claude/optional && find . -mindepth 1 -maxdepth 1 | sed 's#^\./##' | sort)" "$listed"
   names=$(sed -n 's/^EXTRAS="\(.*\)"$/\1/p' template/scripts/extras.sh)
   for x in $names; do
     sed -n '/^file_of() {/,/^}/p' template/scripts/extras.sh | grep -qE "^ +$x\)" || fail "$x has no files"
+  done
+  # a directory extra holds files, and only roadmap is one
+  for e in template/.claude/optional/*; do
+    [[ -d "$e" ]] || continue
+    assert_equal "${e##*/}" roadmap
+    [[ -n "$(find "$e" -type f)" ]] || fail "$e is empty"
+  done
+}
+
+@test "settings.json denies an agent running the roadmap merge and the roadmap cleanup --apply, with and without bash" {
+  for rule in 'Bash(scripts/roadmap/merge-when-green.sh:*)' 'Bash(bash scripts/roadmap/merge-when-green.sh:*)' \
+    'Bash(scripts/roadmap/cleanup.sh --apply:*)' 'Bash(bash scripts/roadmap/cleanup.sh --apply:*)'; do
+    run python3 -I -c 'import json, sys
+sys.exit(0 if sys.argv[2] in json.load(open(sys.argv[1]))["permissions"]["deny"] else 1)' template/.claude/settings.json "$rule"
+    assert_success
   done
 }
 
@@ -228,7 +264,7 @@ PY
 
 @test "template/ holds no maintainer content" {
   repo_url='https://github\.com/sam-pop/claude-code-workflow-kit[^ )>]*'
-  pats='[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z0-9.-]+|sam-pop|poplovitch|docs/research/|tools\.sh|kit-upgrade-prompt|helpers\.bash|tests/stubs|package-lock|\.markdownlint-cli2'
+  pats='[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z0-9.-]+|sam-pop|poplovitch|docs/research/|tools\.sh|kit-upgrade-prompt|helpers\.bash|tests/stubs|package-lock|\.markdownlint-cli2|Kronos|Cronxi|needs-sam'
   run bash -c "git ls-files -co --exclude-standard -- template | xargs grep -nIE '$pats' 2>/dev/null | sed -E 's#$repo_url##g' | grep -E '$pats'"
   assert_output ""
   # Pre-launch words the maintainer keeps out of the repo: one per line in the git-ignored
@@ -240,6 +276,16 @@ PY
       assert_output ""
     done <.maintainer-words
   fi
+}
+
+@test "the roadmap seeds and the rollout.md roadmap section name no tool: Claude appears only in .claude/ paths" {
+  # The protocol and the seeds are read by any agent or person; only the module README (adopt extract) names a tool.
+  sec=$(awk '/^### roadmap$/{f=1;next} /^##/{f=0} f' template/docs/rollout.md)
+  [[ -n "$sec" ]]
+  seeds=$(cat template/.claude/optional/roadmap/templates/*)
+  [[ -n "$seeds" ]]
+  run bash -c 'sed -E "s#[.]claude/[A-Za-z0-9_./-]*##g" | grep -in claude' <<<"$sec"$'\n'"$seeds"
+  assert_output ""
 }
 
 @test "a fresh install contains only paths that exist under template/" {
