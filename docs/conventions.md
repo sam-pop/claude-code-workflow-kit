@@ -9,11 +9,11 @@ Status: ADOPTED. This is the one file the planner, writer and reviewer cite. Eve
 - Hooks in `.claude/settings.json` call scripts in `scripts/`; the logic lives in the script, never inline in the JSON.
 - A script finds the repo by its own location (`cd "$(dirname "$0")/.."`) or by `CLAUDE_PROJECT_DIR` for hooks, never by the caller's working directory.
 - `scripts/install.sh` never writes inside the kit: it works from a read-only copy or one without `.git`.
-- An extra is its files: dormant in `.claude/optional/`, active in `.claude/agents/` or `scripts/`. Core scripts call an extra's script only when it is active, and `scripts/extras.sh` is the one way to switch.
+- An extra is one file, or one directory (`roadmap`): dormant in `.claude/optional/`, active in `.claude/agents/` or `scripts/` (`scripts/roadmap/` for the directory). Core scripts call an extra's script only when it is active, and `scripts/extras.sh` is the one way to switch.
 
 ## Configuration
 
-- Scripts read environment variables only where their header documents them (`BASE_BRANCH`, `DOCTOR_SKIP_PATHS`, `KIT_EXTRAS_REPO`, `CLAUDE_PROJECT_DIR` for hooks). No secrets anywhere in the kit.
+- Scripts read environment variables only where their header documents them (`BASE_BRANCH`, `DOCTOR_SKIP_PATHS`, `KIT_EXTRAS_REPO`, `CLAUDE_PROJECT_DIR` for hooks, and for the roadmap module `ROADMAP_GH_TIMEOUT`, seconds per `gh` call, and `ROADMAP_WAIT_SCALE`, a multiplier for every retry wait, which tests set to 0). No secrets anywhere in the kit.
 
 ## Errors
 
@@ -42,7 +42,7 @@ Write a test where it catches a real bug: an install or upgrade class, an exit-c
 Test runner: bats (`bats -r tests`), with bats-support and bats-assert from `node_modules`. Pattern: `setup` builds what the test needs in `$BATS_TEST_TMPDIR`; `tests/helpers.bash` gives a committed kit snapshot (`mk_kit`), a target repo (`mk_target`), command stubs (`use_stub`), a PATH without a command (`path_without`) and runtime-generated fake secrets (`fake_token`).
 
 - Each test runs with its own `HOME` and `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM=1`, and no network.
-- External tools (codex, gitleaks, timeout, claude) are stubs on PATH unless a test needs the real one (`require_real`); CI on Linux sets `KIT_REQUIRE_REAL_TOOLS=1` so those tests fail instead of skipping.
+- External tools (codex, gitleaks, timeout, claude, gh) are stubs on PATH unless a test needs the real one (`require_real`); CI on Linux sets `KIT_REQUIRE_REAL_TOOLS=1` so those tests fail instead of skipping.
 - No literal secret is ever committed, in tests or anywhere else; fake tokens are generated when the test runs.
 
 ## Logging and privacy
@@ -81,6 +81,8 @@ Each row is a hard rule. **Mechanical** rows name the check in `scripts/check.sh
 | Core keeping state with every extra off | mechanical: `test` (`tests/check.bats`) |
 | Bug fix without a regression test | judgment |
 | A hook that can block or print noise on its own failure | judgment |
+| An `updateProjectV2Field` or `delete*` mutation, or any GraphQL mutation outside `ALLOWED_MUTATIONS`, in the roadmap module | mechanical: `test` (`tests/roadmap-bootstrap.bats`) |
+| A roadmap GitHub write without a dry-run default, a bounded retry, or a re-read before a retried create | judgment |
 | A new runtime dependency in `template/` (anything beyond bash, git, python3 stdlib) | judgment |
 | An edit to a root dogfood copy that was not made in `template/` first | judgment |
 | A behaviour change without README, `template/HOW-TO-USE.md` and CHANGELOG Upgrade notes | judgment |

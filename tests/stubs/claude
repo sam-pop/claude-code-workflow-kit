@@ -1,6 +1,30 @@
 #!/usr/bin/env bash
 # Stub of the Claude Code CLI for tests: `claude --version` prints $STUB_CLAUDE_VERSION.
+# With -p it is the extractor of `roadmap.sh adopt extract`: per call N (counted in $STUB_LOG/claude.count) it writes
+# $STUB_LOG/claude-N.args (every argument, NUL-terminated), claude-N.cwd (the working directory and how many entries it
+# holds) and claude-N.stdin, appends one line to $STUB_LOG/claude.log, then prints $STUB_CLAUDE_OUTPUT_N when that is
+# set and $STUB_CLAUDE_OUTPUT otherwise, and exits with $STUB_CLAUDE_EXIT (default 0).
 if [[ "${1:-}" == --version ]]; then
   echo "${STUB_CLAUDE_VERSION:-9.9.9} (Claude Code)"
+  exit 0
+fi
+printing=0
+for a in "$@"; do
+  [[ "$a" == -p || "$a" == --print ]] && printing=1
+done
+if ((printing)) && [[ -n "${STUB_LOG:-}" ]]; then
+  n=$(($(cat "$STUB_LOG/claude.count" 2>/dev/null || echo 0) + 1))
+  echo "$n" >"$STUB_LOG/claude.count"
+  printf '%s\0' "$@" >"$STUB_LOG/claude-$n.args"
+  printf '%s entries=%s\n' "$(pwd -P)" "$(find . -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" >"$STUB_LOG/claude-$n.cwd"
+  cat >"$STUB_LOG/claude-$n.stdin"
+  printf 'call %s cwd=%s args=%q\n' "$n" "$(pwd -P)" "$*" >>"$STUB_LOG/claude.log"
+  per="STUB_CLAUDE_OUTPUT_$n"
+  if [[ -n "${!per:-}" ]]; then
+    printf '%s\n' "${!per}"
+  elif [[ -n "${STUB_CLAUDE_OUTPUT:-}" ]]; then
+    printf '%s\n' "$STUB_CLAUDE_OUTPUT"
+  fi
+  exit "${STUB_CLAUDE_EXIT:-0}"
 fi
 exit 0

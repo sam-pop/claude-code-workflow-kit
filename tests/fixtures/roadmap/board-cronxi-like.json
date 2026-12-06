@@ -1,0 +1,310 @@
+{
+ "calls": {},
+ "issues": {
+  "acme/widgets": []
+ },
+ "labels": {
+  "acme/widgets": [
+   {
+    "color": "b60205",
+    "default": false,
+    "description": "existing",
+    "id": 100,
+    "name": "P0"
+   },
+   {
+    "color": "d93f0b",
+    "default": false,
+    "description": "existing",
+    "id": 101,
+    "name": "P1"
+   },
+   {
+    "color": "fbca04",
+    "default": false,
+    "description": "existing",
+    "id": 102,
+    "name": "P2"
+   },
+   {
+    "color": "c5def5",
+    "default": false,
+    "description": "existing",
+    "id": 103,
+    "name": "P3"
+   },
+   {
+    "color": "d4c5f9",
+    "default": false,
+    "description": "existing",
+    "id": 104,
+    "name": "triage"
+   },
+   {
+    "color": "5319e7",
+    "default": false,
+    "description": "existing",
+    "id": 105,
+    "name": "needs-owner"
+   },
+   {
+    "color": "e99695",
+    "default": false,
+    "description": "existing",
+    "id": 106,
+    "name": "blocked"
+   },
+   {
+    "color": "fef2c0",
+    "default": false,
+    "description": "existing",
+    "id": 107,
+    "name": "discovered"
+   },
+   {
+    "color": "cfd3d7",
+    "default": false,
+    "description": "existing",
+    "id": 108,
+    "name": "parked"
+   },
+   {
+    "color": "bfdadc",
+    "default": false,
+    "description": "existing",
+    "id": 109,
+    "name": "tech-debt"
+   },
+   {
+    "color": "0052cc",
+    "default": false,
+    "description": "existing",
+    "id": 110,
+    "name": "lesson"
+   },
+   {
+    "color": "1d76db",
+    "default": false,
+    "description": "existing",
+    "id": 111,
+    "name": "area:api"
+   },
+   {
+    "color": "1d76db",
+    "default": false,
+    "description": "existing",
+    "id": 112,
+    "name": "area:ui"
+   }
+  ]
+ },
+ "milestones": {
+  "acme/widgets": [
+   {
+    "description": "Ship the first paid version",
+    "due_on": "2027-03-31T00:00:00Z",
+    "number": 1,
+    "state": "open",
+    "title": "M1 First release"
+   },
+   {
+    "description": "Quote: \"grow\" past 100 users",
+    "due_on": null,
+    "number": 2,
+    "state": "open",
+    "title": "M2 Growth"
+   }
+  ]
+ },
+ "owners": {
+  "acme": {
+   "id": "O_acme",
+   "type": "Organization"
+  }
+ },
+ "projects": [
+  {
+   "closed": false,
+   "fields": [
+    {
+     "dataType": "TITLE",
+     "id": "F_1",
+     "name": "Title"
+    },
+    {
+     "dataType": "ASSIGNEES",
+     "id": "F_2",
+     "name": "Assignees"
+    },
+    {
+     "dataType": "SINGLE_SELECT",
+     "id": "F_3",
+     "name": "Status",
+     "options": [
+      {
+       "color": "GRAY",
+       "description": "",
+       "id": "o_Triage_0",
+       "name": "Triage"
+      },
+      {
+       "color": "PINK",
+       "description": "",
+       "id": "o_Triage_1",
+       "name": "Backlog"
+      },
+      {
+       "color": "BLUE",
+       "description": "",
+       "id": "o_Triage_2",
+       "name": "Next"
+      },
+      {
+       "color": "YELLOW",
+       "description": "",
+       "id": "o_Triage_3",
+       "name": "In progress"
+      },
+      {
+       "color": "PURPLE",
+       "description": "",
+       "id": "o_Triage_4",
+       "name": "In review"
+      },
+      {
+       "color": "RED",
+       "description": "",
+       "id": "o_Triage_5",
+       "name": "Blocked"
+      },
+      {
+       "color": "GREEN",
+       "description": "",
+       "id": "o_Triage_6",
+       "name": "Done"
+      },
+      {
+       "color": "ORANGE",
+       "description": "",
+       "id": "o_Triage_7",
+       "name": "Parked"
+      }
+     ]
+    },
+    {
+     "dataType": "SINGLE_SELECT",
+     "id": "F_4",
+     "name": "Priority",
+     "options": [
+      {
+       "color": "GRAY",
+       "description": "",
+       "id": "o_P0_0",
+       "name": "P0"
+      },
+      {
+       "color": "GRAY",
+       "description": "",
+       "id": "o_P0_1",
+       "name": "P1"
+      },
+      {
+       "color": "GRAY",
+       "description": "",
+       "id": "o_P0_2",
+       "name": "P2"
+      }
+     ]
+    },
+    {
+     "dataType": "TEXT",
+     "id": "F_5",
+     "name": "Workstream"
+    },
+    {
+     "dataType": "SINGLE_SELECT",
+     "id": "F_6",
+     "name": "Effort",
+     "options": [
+      {
+       "color": "GRAY",
+       "description": "",
+       "id": "o_S_0",
+       "name": "S"
+      },
+      {
+       "color": "GRAY",
+       "description": "",
+       "id": "o_S_1",
+       "name": "M"
+      },
+      {
+       "color": "GRAY",
+       "description": "",
+       "id": "o_S_2",
+       "name": "L"
+      }
+     ]
+    }
+   ],
+   "id": "PVT_7",
+   "number": 7,
+   "owner": "acme",
+   "repos": [
+    "R_widgets"
+   ],
+   "title": "Widgets Roadmap",
+   "url": "https://github.com/orgs/acme/projects/7",
+   "workflows": [
+    {
+     "enabled": true,
+     "id": "W_0",
+     "name": "Auto-add sub-issues to project",
+     "number": 1
+    },
+    {
+     "enabled": true,
+     "id": "W_1",
+     "name": "Auto-add to project",
+     "number": 2
+    },
+    {
+     "enabled": true,
+     "id": "W_2",
+     "name": "Auto-close issue",
+     "number": 3
+    },
+    {
+     "enabled": true,
+     "id": "W_3",
+     "name": "Item added to project",
+     "number": 4
+    },
+    {
+     "enabled": true,
+     "id": "W_4",
+     "name": "Item closed",
+     "number": 5
+    },
+    {
+     "enabled": true,
+     "id": "W_5",
+     "name": "Pull request linked to issue",
+     "number": 6
+    },
+    {
+     "enabled": true,
+     "id": "W_6",
+     "name": "Pull request merged",
+     "number": 7
+    }
+   ]
+  }
+ ],
+ "repos": {
+  "acme/widgets": {
+   "id": "R_widgets"
+  }
+ },
+ "seq": {}
+}

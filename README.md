@@ -10,7 +10,7 @@
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
   <a href="https://github.com/sam-pop/claude-code-workflow-kit/actions/workflows/check.yml"><img alt="check" src="https://github.com/sam-pop/claude-code-workflow-kit/actions/workflows/check.yml/badge.svg"></a>
-  <img alt="Version" src="https://img.shields.io/badge/version-1.8.2-informational">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.9-informational">
   <img alt="Claude Code" src="https://img.shields.io/badge/Claude%20Code-v2.1.292%2B-d97757">
   <img alt="Status" src="https://img.shields.io/badge/status-early-yellow">
 </p>
@@ -47,7 +47,7 @@ claude-code-workflow-kit/scripts/install.sh --upgrade /path/to/your-repo
 
 Then say **Read .claude/kit-upgrade.md** in your repo. Files you changed are never overwritten: the kit's new version arrives beside them as `.kit` files, with the version you installed from as `.kit-base`, and that session merges them three-way, so only lines both you and the kit changed need a decision. What changed in each release: [CHANGELOG.md](CHANGELOG.md).
 
-**Extras.** A fresh install is the core process. Model profiles, a Codex second opinion, review verification and review stats are extras, off until you run `scripts/extras.sh on <name>`; see [Core and extras](#core-and-extras).
+**Extras.** A fresh install is the core process. Model profiles, a Codex second opinion, review verification, review stats and a GitHub roadmap module (a project board, labels and milestones, or an old backlog file adopted into issues) are extras, off until you run `scripts/extras.sh on <name>`; see [Core and extras](#core-and-extras).
 
 Details for each step: [Quick start](#quick-start), [Daily use](#daily-use), [Upgrading the kit](#upgrading-the-kit).
 
@@ -87,6 +87,7 @@ Details for each step: [Quick start](#quick-start), [Daily use](#daily-use), [Up
 - **One verification contract.** Every agent, hook and CI run checks through `scripts/check.sh`. A check nobody configured exits 2 (`NOT CONFIGURED`) instead of passing, so no report can say "lint passed" for a check that never ran.
 - **Decided and open are separate, and dated.** `docs/decisions.md` holds what is decided, with dates; `docs/open.md` holds what is not, each with an owner and a decide-by date. Agents design around open items and list every default they picked.
 - **Kill criteria before you start.** With the metrics extra, you commit to a baseline and to the conditions under which you shrink the kit, before the first change goes through it.
+- **A backlog that cannot be damaged by the tool.** With the roadmap extra on, every GitHub write is a dry run until `--apply`, the module never changes or deletes a board field that exists (your Status options stay yours), and rerunning a step creates nothing twice. See [Roadmap module](#roadmap-module).
 - **Codex egress by design.** With the codex extra on, nothing is sent without a gitleaks scan, Codex starts in an empty directory and receives one prompt (the diff with 20 lines of context, or the plan text), and a finding refuses the run. See [Cross-model review](#cross-model-review-codex).
 
 Only *what was actually tested* is checked mechanically: the reviewer re-runs the checks and compares exit codes and test counts. *What the agent decided* and *what still needs a human* are lists the agents write themselves; the reviewer reads them, nothing verifies them.
@@ -108,8 +109,9 @@ Everything else is an **extra**, off in a fresh install. An extra is its files: 
 | `codex` | A Codex second opinion on the plan, on High-risk diffs and before a release | `scripts/extras.sh on codex` |
 | `verify-review` | A `### Verification` block on each saved review: are the quoted lines in the files, was every changed file read | `scripts/extras.sh on verify-review` |
 | `metrics` | Review-log counts and the agreement rate in `check.sh doctor` | `scripts/extras.sh on metrics` |
+| `roadmap` | A GitHub project board, labels and milestones for planning from issues, or a backlog document adopted into issues | `scripts/extras.sh on roadmap`, then `scripts/roadmap/roadmap.sh init` |
 
-Every extra is exactly one file. `scripts/extras.sh status` shows which are on and warns about one that exists in both places; `off <name>` switches one back. Switching moves that file and edits nothing else. Record the choice in `docs/decisions.md`. One section per extra: `docs/rollout.md`, Extras.
+The `roadmap` extra is a directory: `scripts/extras.sh on roadmap` moves `.claude/optional/roadmap/` to `scripts/roadmap/`, and `scripts/roadmap/roadmap.sh init` copies the config and two documents for you to fill in. It needs the `gh` CLI signed in with the `project` scope. Every extra is one file, except `roadmap`. `scripts/extras.sh status` shows which are on and warns about one that exists in both places; `off <name>` switches one back. Switching moves that file or directory and edits nothing else. Record the choice in `docs/decisions.md`. One section per extra: `docs/rollout.md`, Extras.
 
 **Upgrades keep what each repo had.** A repo installed from 1.5 or later keeps every extra it ran; one installed from 1.4 gets `profiles` and `metrics` on, `verify-review` off, and `codex` as it was. Two extras were retired in 1.8, `stop-warning` and the repeated-failure counter (`stuck-detect.sh`, half of `profiles`): a repo that had them keeps their files, listed as retired. See [Upgrading the kit](#upgrading-the-kit).
 
@@ -158,6 +160,7 @@ flowchart LR
 
 - **Small changes** skip the planner and writer: the main session edits, runs the checks, and the reviewer looks at the diff. Two contexts instead of four.
 - **Larger changes** start with a planner that commits to one approach, names the alternative it rejected, and returns questions with recommended answers for you to confirm in a single reply.
+- **With the roadmap extra on**, work starts from a GitHub issue and follows the protocol in `docs/rollout.md` (branch `<type>/<issue>-<slug>`, `Closes` or `Refs`, one issue per session, no merge by an agent). The module sets up the board and the labels, adopts an old backlog file into issues, and merges a pull request only when every check on its exact head has passed.
 - **Every review** is saved automatically. Once a month, recurring findings become lint rules and recurring false alarms become reviewer exceptions.
 
 ## Tell Claude Code
@@ -186,6 +189,18 @@ Turn on the profiles extra with the standard profile: run scripts/extras.sh on p
 Turn on the codex extra: run scripts/extras.sh on codex and check that the codex CLI and gitleaks are installed. Remind me that it sends diffs to OpenAI. Record it in docs/decisions.md.
 ```
 
+**Turn on the roadmap and bootstrap a board** (Claude Code):
+
+```text
+Turn on the roadmap extra: run scripts/extras.sh on roadmap, then scripts/roadmap/roadmap.sh init. Help me fill in project.config.yml and run roadmap.sh check --offline. Then run roadmap.sh bootstrap, show me the dry run, and wait. Only run bootstrap --apply when I say go. Record it in docs/decisions.md.
+```
+
+**Adopt a backlog file into issues** (Claude Code; the roadmap extra is on and bootstrap has been applied):
+
+```text
+Adopt docs/TODO.md into GitHub issues: run roadmap.sh adopt extract docs/TODO.md and show me the plan and import.json. Remind me that the file's text goes to the model vendor. Wait for my edits, then run adopt import (a dry run) and show me. Only use --apply, for adopt import and then adopt freeze, when I say go.
+```
+
 **Monthly check** (Claude Code):
 
 ```text
@@ -204,6 +219,7 @@ Run the security-auditor agent on this repo and write its report to docs/securit
 
 - [Claude Code](https://claude.com/claude-code) v2.1.292 or later (the Agent tool's per-call `effort`, used by the profiles extra's writer ladder and risk-scaled review)
 - `git`, `bash`, `python3`
+- For the roadmap extra only: the [`gh` CLI](https://cli.github.com), signed in (`gh auth login`) with the `project` scope (`gh auth refresh -s project`)
 - [`gitleaks`](https://github.com/gitleaks/gitleaks) and [`semgrep`](https://semgrep.dev) for `check.sh security`
 
 ```bash
@@ -241,6 +257,35 @@ The session explores the stack and conventions, asks you one round of questions 
 
 > [!IMPORTANT]
 > Until `scripts/check.sh` is configured, every check **fails on purpose**. That way nobody can report "lint passed" for a check that never ran.
+
+### Roadmap module
+
+An extra, off until you want it; see [Core and extras](#core-and-extras). It plans work from GitHub issues. Every GitHub write is a dry run until you add `--apply`.
+
+**A new repo.** Turn it on, fill in the seeds, and create the board:
+
+```bash
+scripts/extras.sh on roadmap
+scripts/roadmap/roadmap.sh init            # project.config.yml, docs/ROADMAP.md, docs/RULES.md
+scripts/roadmap/roadmap.sh check --offline # after you fill in project.config.yml
+scripts/roadmap/roadmap.sh bootstrap       # a dry run: what it would create
+scripts/roadmap/roadmap.sh bootstrap --apply
+```
+
+This creates the labels, the milestones and a board linked to the repo, with Priority, Effort and Workstream fields; a second `--apply` writes nothing. It ends with the steps GitHub gives no API for (Status options, board workflows) and exits 3 until you have done them; the module never edits a Status option. A run that is cut off is finished by running it again.
+
+**An existing backlog.** After bootstrap, adopt a TODO or open-items file:
+
+```bash
+scripts/roadmap/roadmap.sh adopt extract docs/TODO.md   # a model reads it; writes a plan and import.json to data_dir
+scripts/roadmap/roadmap.sh adopt import                 # dry run; read adopt-plan.md, edit import.json first
+scripts/roadmap/roadmap.sh adopt import --apply         # one issue per row, on the board, with fields and parent links
+scripts/roadmap/roadmap.sh adopt freeze docs/TODO.md --apply   # banner and an issue link on each entry
+```
+
+`adopt extract` sends the file's text to the model vendor: do not run it on a file with secrets. Everything after it works from `import.json`, which you can write by hand.
+
+Also in the module: `scripts/roadmap/merge-when-green.sh <pr> <sha-prefix> [--apply]` merges a pull request only when the same checks on its exact head have passed on two polls in a row, and `scripts/roadmap/cleanup.sh [--apply]` removes worktrees and local branches whose work has landed. The kit denies an agent running `merge-when-green.sh` (every call, the dry run too) and `cleanup.sh --apply`, so both stay yours; deny rules prevent accidents, not attacks, and other spellings of the same command are not covered. Make the checks that matter required in branch protection: that is the real gate. The operator guide is `template/.claude/optional/roadmap/README.md`.
 
 ## Choosing a tier
 
@@ -286,7 +331,7 @@ A full sample report, with the checks line, findings and the verify-review block
 
 ## Repository layout
 
-Only `template/` is installed: `scripts/install.sh` copies its files into your repository at the same paths, and nothing else (not this README, the changelog, the research notes or this repo's own tests). The root is an ordinary install of `template/`, tailored to the kit's own stack (bash, python3, Markdown), so the kit runs its own workflow and checks on every change; `scripts/install.sh --upgrade .` syncs the root copy and a test fails if the two drift apart. Maintainer working state is kept locally and is not part of the repository.
+Only `template/` is installed: `scripts/install.sh` copies its files into your repository at the same paths, and nothing else (not this README, the changelog, the research notes or this repo's own tests). The `roadmap` extra ships as one directory, `template/.claude/optional/roadmap/`, and installs dormant. The root is an ordinary install of `template/`, tailored to the kit's own stack (bash, python3, Markdown), so the kit runs its own workflow and checks on every change; `scripts/install.sh --upgrade .` syncs the root copy and a test fails if the two drift apart. Maintainer working state is kept locally and is not part of the repository.
 
 ## What's in the box
 
@@ -303,7 +348,9 @@ template/                      # Everything here is installed, at the same paths
 │       ├── codex-reviewer.md  # codex: -> .claude/agents/
 │       ├── set-models.sh      # profiles: model and effort per agent -> scripts/
 │       ├── verify-review.sh   # verify-review: checks a saved review's quotes and coverage -> scripts/
-│       └── review-stats.sh    # metrics: review-log counts for doctor -> scripts/
+│       ├── review-stats.sh    # metrics: review-log counts for doctor -> scripts/
+│       └── roadmap/           # roadmap: a directory, -> scripts/roadmap/ (roadmap.sh, roadmap.py, merge-when-green.sh,
+│                              #   cleanup.sh, extract-prompt.md, README.md, templates/ seeds)
 ├── scripts/                   # check.sh, extras.sh, doctor.sh, lint-hook.sh, capture-review.sh, codex-review.sh
 └── .github/                   # CI runs check.sh all (actions pinned by SHA, gitleaks checksum-verified); dependabot
 ```
@@ -343,7 +390,7 @@ Configured in `.claude/settings.json`:
 
 | Mechanism | Effect |
 |---|---|
-| `permissions.deny` | Blocks `git push`, `reset --hard`, `clean`, `branch -D`, `branch -f`, `update-ref`, `checkout -- .`, `restore .`, `stash drop`, `stash clear`, `gh pr create`, `gh pr merge`, `gh repo delete`, `gh repo edit`, `gh repo archive`, `gh repo create`, `gh repo sync`, `npm publish`, and reading `.env` and `*.pem` files. Prefix rules: they prevent accidents, not attacks. |
+| `permissions.deny` | Blocks `git push`, `reset --hard`, `clean`, `branch -D`, `branch -f`, `update-ref`, `checkout -- .`, `restore .`, `stash drop`, `stash clear`, `gh pr create`, `gh pr merge`, `gh repo delete`, `gh repo edit`, `gh repo archive`, `gh repo create`, `gh repo sync`, `npm publish`, running the roadmap module's `merge-when-green.sh` (dry run included) or `cleanup.sh --apply` by their plain spellings, and reading `.env` and `*.pem` files. Prefix rules: they prevent accidents, not attacks. |
 | `PostToolUse` on edits | Runs `check.sh lint --changed` for an edit in the session's own checkout (an edit in another git worktree is not linted); on failure, shows the output to Claude so it fixes the problem before moving on. Stays quiet until lint is configured. |
 | `SubagentStop` (reviewer, security-auditor, codex-reviewer, writer) / `SubagentHandback` | Saves reviewer, auditor and Codex reports to `docs/reviews/`, and a writer's `## STUCK:` report, in the worktree named by the report's `— branch <branch> — commit <sha>` (else the session's checkout). With the verify-review extra on, reviewer and Codex reports saved in the session's checkout get a `### Verification` block from `scripts/verify-review.sh` (in another worktree: `not run (other worktree)`; check it by hand); when something is off, a one-line summary appears in the session. |
 | codex-reviewer frontmatter `PreToolUse` (codex extra) | Allows Bash only for `scripts/codex-review.sh plan <file>` and `high\|release [ref]`; the script itself refuses when the change edits the review tooling. Tested by script, not yet observed firing in a live session. |
@@ -435,6 +482,7 @@ The kit guards against agent accidents, not hostile committers. The short versio
 - **Deny rules prevent accidents, not attacks.** They match command prefixes; a reworded command can slip past them. They are not a sandbox.
 - **Hooks execute repository code.** Anything in `.claude/settings.json` or `scripts/` runs on your machine, and so does every linter, test or build config your hooks execute. Install the kit only in repos whose committers you trust, and use the Review-only tier otherwise.
 - **Codex egress.** With the codex extra on, the diff leaves for OpenAI; on client work, get the client's consent.
+- **Roadmap writes.** The roadmap extra changes GitHub only with `--apply`, and only creates or links: no code in it updates or deletes a board field, label or milestone. `adopt extract` sends the document's text to the model vendor. Agents are denied `merge-when-green.sh` (dry run included) and `cleanup.sh --apply` by their plain spellings.
 - **The security auditor is a first pass, not a pen test**, and confidence scores are the model's own estimate.
 
 The full list, the Codex scan's guarantees and blind spots, the policy for scanner findings and how to report a vulnerability: [SECURITY.md](SECURITY.md).

@@ -228,3 +228,16 @@ PY2
   run scripts/check.sh doctor
   refute_output --partial "node_modules is a symlink"
 }
+
+@test "roadmap on with a broken config or no gh: doctor shows warnings, never a FAIL" {
+  tailor
+  bash scripts/extras.sh on roadmap >/dev/null
+  printf 'version: 1\nwip_cap: yes\n' >project.config.yml
+  git add -A && git commit -qm "roadmap on"
+  path_without gh
+  run scripts/check.sh doctor
+  assert_success
+  assert_equal "$(fails)" 0
+  assert_output --partial "warn: roadmap: project.config.yml is invalid"
+  assert_output --partial "warn: roadmap: gh (GitHub CLI) is not installed"
+}

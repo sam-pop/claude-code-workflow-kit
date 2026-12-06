@@ -1,0 +1,60 @@
+# A complete, valid project.config.yml.
+version: 1
+repo: acme/widgets
+base_branch: main
+
+board:
+  owner: acme
+  number: 0
+  title: Widgets Roadmap
+
+milestones:
+  - title: M1 First release
+    description: Ship the first paid version
+    due: 2027-03-31
+  - title: M2 Growth
+    description: "Quote: \"grow\" past 100 users"
+
+areas:
+  - name: api
+    description: The public API
+  - name: ui
+
+risk_tiers:
+  high:
+    - "**/auth/**"
+    - "**/migrations/**"
+  medium:
+    - "src/billing/**"
+
+wip_cap: 3
+
+active_hours:
+  timezone: Europe/Berlin
+  start: "09:00"
+  end: "18:00"
+  days:
+    - mon
+    - tue
+
+data_dir: ../data
+
+notifications:
+  prefix: "[widgets]"
+  events:
+    - merged
+  channel: none
+
+fixtures:
+  theme: pirates
+
+adopt:
+  label_map:
+    bug: bug
+    "Type: Feature": enhancement
+  extract_model: haiku
+
+cleanup:
+  regenerable:
+    - node_modules
+    - .venv
