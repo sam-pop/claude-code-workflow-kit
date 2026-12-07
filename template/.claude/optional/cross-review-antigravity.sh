@@ -14,8 +14,9 @@
 # as its value. A prompt that is not valid UTF-8 is not sent (reported unavailable). stdout is NDJSON step_update
 # events ending in {"event":"result","result":{...}}; the inner object has the fields of `--output-format json`
 # (status, response, error, num_turns, usage, finished_reason, denied_actions) and is classified from the last
-# such line. A prompt over 180000 bytes is not sent (agy truncates a longer message without saying so); the
-# seat's own limit (MAX_BYTES, 600 KB) comes first. Every tool is denied in print
+# such line. A message over 180000 bytes as sent (the size of stdin.jsonl, where non-ASCII text takes 6 bytes a
+# character) is not sent: agy truncates a longer message without saying so. The seat's own limit (MAX_BYTES,
+# 600 KB) comes first. Every tool is denied in print
 # mode already (no permissions.allow); the settings also carry an explicit deny rule for each action agy knows
 # (command, read_file, write_file, mcp, read_url; probed on 1.5.25, where `file` and `url` are rejected as
 # unknown). Never add an allow or ask rule here. Before each run `agy usage` (no model call, no repository
@@ -167,15 +168,6 @@ adapter_run() {
     put "$out" reason "not installed"
     return 0
   fi
-  # agy accepts a longer stream-json message but silently cuts it (probed on 1.5.25: 263981 bytes in, the first
-  # ~187650 seen by the model, which then reviewed a truncated diff), so a longer prompt is not sent at all.
-  size=$(wc -c <"$prompt" | tr -d ' ')
-  if ((size > 180000)); then
-    put "$out" status unavailable
-    put "$out" handed no
-    put "$out" reason "prompt $size bytes over agy's 180000-byte message limit (agy truncates longer input)"
-    return 0
-  fi
   # The one stream-json message agy reads on stdin. Strict decoding: a prompt that is not valid UTF-8 would
   # be changed on the way, so it is not sent. A diff is decoded by the seat with replacement characters, so it
   # always passes; a plan file is written as it is, so a plan with invalid UTF-8 ends here.
@@ -194,6 +186,18 @@ PY
     put "$out" status unavailable
     put "$out" handed no
     if ((rc == 3)); then put "$out" reason "prompt is not valid UTF-8"; else put "$out" reason "cannot prepare the prompt"; fi
+    return 0
+  fi
+  # agy accepts a longer stream-json message but silently cuts it (probed on 1.5.25: 263981 bytes in, the first
+  # ~187650 seen by the model, which then reviewed a truncated diff), so a longer message is not sent at all. The
+  # size is that of the line agy reads (non-ASCII text grows to 6 bytes a character as \uXXXX), not of the prompt.
+  size=$(wc -c <"$out/stdin.jsonl" | tr -d ' ')
+  if ((size > 180000)); then
+    rm -f "$out/stdin.jsonl"
+    put "$out" status unavailable
+    put "$out" handed no
+    put "$out" toolarge 180000 # the seat says so in the owed record: waiting does not help
+    put "$out" reason "prompt $size bytes (as sent) over agy's 180000-byte message limit (agy truncates longer input)"
     return 0
   fi
   # A private HOME for both agy calls, inside the seat's 0700 temporary directory (removed with it): no MCP server,
@@ -219,10 +223,10 @@ PY
   printf '%s\0' "$bin" usage >"$out/usage.argv.z"
   run_limited "$(scaled 15)" "$empty" /dev/null "$out/usage.out" "$out/usage.err" "$out/usage.argv.z" "$out/env.z"
   rc=$?
-  if ((rc == 127)); then # not started: agy cannot be executed, or the runner refused its env file
+  if ((rc == 126 || rc == 127)); then # 126: the runner could not start agy; 127: agy itself said so (no prompt was sent)
     put "$out" status unavailable
     put "$out" handed no
-    put "$out" reason "agy could not be started (exit 127)"
+    put "$out" reason "agy could not be started (exit $rc)"
     return 0
   fi
   if ((rc != 0)) && grep -Eiq 'authenticat' "$out/usage.out" "$out/usage.err" 2>/dev/null; then
@@ -264,13 +268,18 @@ PY
     -p= >"$out/argv.z"
   run_limited "$rest" "$empty" "$out/stdin.jsonl" "$out/stdout" "$out/stderr" "$out/argv.z" "$out/env.z"
   rc=$?
-  if ((rc == 127)); then
+  if ((rc == 126)); then # the runner's own pre-start failure (env file, argv file, exec): nothing was handed over
     put "$out" status unavailable
     put "$out" handed no
-    put "$out" reason "agy could not be started (exit 127)"
+    put "$out" reason "agy could not be started (exit 126)"
     return 0
   fi
   put "$out" handed yes
+  if ((rc == 127)); then # agy started with the prompt on stdin and then said it could not run: the prompt may have left
+    put "$out" status unavailable
+    put "$out" reason "agy could not be started (exit 127)"
+    return 0
+  fi
   agy_classify "$out/stdout" "$out/stderr" "$rc" "$rest" "$out/report.md" "$earliest" >"$out/class"
   while IFS='=' read -r k v; do
     case "$k" in

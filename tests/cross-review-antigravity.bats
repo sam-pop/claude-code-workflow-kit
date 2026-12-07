@@ -274,12 +274,15 @@ for a in open(sys.argv[1], "rb").read().split(b"\0")[:-1]:
   cmp "$STUB_LOG/agy.2.prompt" "$STUB_LOG/gitleaks.scanned"
 }
 
-@test "a prompt over 180000 bytes is not handed to agy (it truncates longer input): unavailable, not handed over, agy is not called at all, and codex still reviews in fallback" {
+@test "a prompt whose stream-json line is over 180000 bytes is not handed to agy (it truncates longer input): unavailable, not handed over, agy is not called at all, and codex still reviews in fallback" {
   python3 -I -c 'import sys; sys.stdout.write(("x" * 99 + "\n") * 2000)' >src/big.txt
   run seat high
   assert_failure 6
-  assert_output --regexp "- antigravity: unavailable \(prompt [0-9]+ bytes over agy's 180000-byte message limit \(agy truncates longer input\)\)"
+  assert_output --regexp "- antigravity: unavailable \(prompt [0-9]+ bytes \(as sent\) over agy's 180000-byte message limit \(agy truncates longer input\)\)"
   assert_equal "$(agy_calls)" 0
+  assert_line "retry: too large for Antigravity (180000-byte limit); turn on codex or split the change"
+  refute_output --partial "later"
+  refute_output --partial "run the cross-reviewer again"
   use_stub codex
   bash scripts/extras.sh on codex >/dev/null
   git add -A && git commit -qm "codex on" && git update-ref refs/remotes/origin/main HEAD
@@ -287,9 +290,18 @@ for a in open(sys.argv[1], "rb").read().split(b"\0")[:-1]:
   CROSS_REVIEW_ORDER=antigravity,codex run seat high
   assert_success
   assert_line --index 0 --regexp '^## Codex review: '
-  assert_line --index 1 --regexp "antigravity: unavailable \(prompt [0-9]+ bytes over agy's 180000-byte message limit"
+  assert_line --index 1 --regexp "antigravity: unavailable \(prompt [0-9]+ bytes \(as sent\) over agy's 180000-byte message limit"
   assert_equal "$(agy_calls)" 0
   assert_equal "$(codex_calls)" 1
+}
+
+@test "a prompt under 180000 raw bytes whose escaped stream-json line is over the limit is refused: non-ASCII text cannot slip past the cap, and agy is not called" {
+  python3 -I -c 'import sys; sys.stdout.buffer.write(("\u00e9" * 99 + "\n").encode() * 400)' >src/uni.txt
+  run seat high
+  assert_failure 6
+  assert_output --regexp "- antigravity: unavailable \(prompt [0-9]+ bytes \(as sent\) over agy's 180000-byte message limit \(agy truncates longer input\)\)"
+  assert_equal "$(agy_calls)" 0
+  [[ $(wc -c <"$STUB_LOG/gitleaks.scanned") -lt 180000 ]]
 }
 
 # A diff is decoded with errors="replace", so a Latin-1 byte in a changed file reaches every provider as U+FFFD (valid
@@ -347,7 +359,7 @@ run_adapter() {
   assert_equal "$(agy_calls)" 0
 }
 
-@test "the runner exits 127 and starts nothing when its env file is missing, a directory, empty or holds no KEY=VALUE entry" {
+@test "the runner exits 126 (its own pre-start code, which no CLI uses) and starts nothing when its env file is missing, a directory, empty or holds no KEY=VALUE entry" {
   mkdir -p "$BATS_TEST_TMPDIR/o" "$BATS_TEST_TMPDIR/dir.z"
   : >"$BATS_TEST_TMPDIR/empty.z"
   printf 'junk\0' >"$BATS_TEST_TMPDIR/junk.z"
@@ -358,7 +370,7 @@ run_adapter() {
   for e in "$BATS_TEST_TMPDIR/missing.z" "$BATS_TEST_TMPDIR/dir.z" "$BATS_TEST_TMPDIR/empty.z" "$BATS_TEST_TMPDIR/junk.z"; do
     rc=0
     bash -c '. "$1/run_limited.sh"; run_limited 5 . /dev/null "$1/out" "$1/err" "$1/argv.z" "$2"' _ "$BATS_TEST_TMPDIR" "$e" || rc=$?
-    assert_equal "$rc" 127
+    assert_equal "$rc" 126
     [[ ! -e "$BATS_TEST_TMPDIR/marker" ]]
   done
   printf 'A_VAR=hello\0' >"$BATS_TEST_TMPDIR/good.z"
@@ -368,12 +380,21 @@ run_adapter() {
   assert_equal "$(cat "$BATS_TEST_TMPDIR/marker")" hello
 }
 
-@test "agy that cannot be started (exit 127) is unavailable and not handed over, in the preflight and so never in the review" {
+@test "agy that the runner cannot start (exit 126) is unavailable and not handed over, in the preflight and so never in the review" {
   printf '#!/nonexistent/interpreter\n' >"$BATS_TEST_TMPDIR/agy-broken"
   chmod +x "$BATS_TEST_TMPDIR/agy-broken"
   CROSS_REVIEW_AGY_BIN="$BATS_TEST_TMPDIR/agy-broken" run seat high
   assert_failure 6
-  assert_output --partial "- antigravity: unavailable (agy could not be started (exit 127))"
+  assert_output --partial "- antigravity: unavailable (agy could not be started (exit 126))"
+}
+
+@test "exit 127 from the main agy run means agy started with the prompt on stdin: the seat line says the prompt was handed over" {
+  printf '#!/bin/sh\nif [ "$1" = usage ]; then exec "%s/tests/stubs/agy" "$@"; fi\nexit 127\n' "$REPO_ROOT" >"$BATS_TEST_TMPDIR/agy-127"
+  chmod +x "$BATS_TEST_TMPDIR/agy-127"
+  CROSS_REVIEW_AGY_BIN="$BATS_TEST_TMPDIR/agy-127" run seat high
+  assert_failure 6
+  assert_output --partial "- antigravity: unavailable, prompt handed over (agy could not be started (exit 127))"
+  refute_output --partial "- antigravity: unavailable (agy could not be started"
 }
 
 @test "two result events in the stream: the last one is classified" {

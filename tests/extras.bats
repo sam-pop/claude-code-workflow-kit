@@ -242,3 +242,9 @@ metrics: off"
   done
   cmp .claude/settings.json "$BATS_TEST_TMPDIR/before"
 }
+
+@test "isolate clears CROSS_REVIEW_CODEX_BIN and CROSS_REVIEW_AGY_BIN, so a developer's own setting never reaches a test" {
+  export CROSS_REVIEW_CODEX_BIN=/x/codex CROSS_REVIEW_AGY_BIN=/x/agy
+  isolate
+  [[ -z "${CROSS_REVIEW_CODEX_BIN+x}" && -z "${CROSS_REVIEW_AGY_BIN+x}" ]]
+}

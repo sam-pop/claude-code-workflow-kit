@@ -117,6 +117,18 @@ real_gitleaks() {
   [[ ! -e "$STUB_LOG/gitleaks.log" ]]
 }
 
+@test "CROSS_REVIEW_CODEX_BIN spelled in another case (a case-insensitive filesystem) to an in-repo executable is rejected: file identity, not the spelling, decides" {
+  printf '#!/bin/sh\nexit 0\n' >src/codex
+  chmod +x src/codex
+  alt="$(pwd -P | tr '[:lower:]' '[:upper:]')/src/codex"
+  [[ "$alt" != "$(pwd -P)/src/codex" ]] || skip "the repository path has no letters to change the case of"
+  [[ "$alt" -ef "$PWD/src/codex" ]] || skip "this filesystem is case-sensitive: the other spelling is another path"
+  CROSS_REVIEW_CODEX_BIN="$alt" run scripts/cross-review.sh high
+  assert_failure 2
+  assert_output --partial "CROSS_REVIEW_CODEX_BIN resolves inside the repository"
+  assert_equal "$(codex_calls)" 0
+}
+
 @test "CROSS_REVIEW_CODEX_BIN wins over a codex on PATH: the variable's stub runs and the PATH one never does" {
   mkdir -p "$BATS_TEST_TMPDIR/pathbin" "$BATS_TEST_TMPDIR/varbin"
   printf '#!/bin/sh\necho ran >"$STUB_LOG/codex.on-path"\nexit 1\n' >"$BATS_TEST_TMPDIR/pathbin/codex"
@@ -131,7 +143,17 @@ real_gitleaks() {
   [[ ! -e "$STUB_LOG/codex.on-path" ]]
 }
 
+@test "a codex the runner cannot start (exit 126) is unavailable and the prompt was not handed over" {
+  printf '#!/nonexistent/interpreter\n' >"$BATS_TEST_TMPDIR/codex-broken"
+  chmod +x "$BATS_TEST_TMPDIR/codex-broken"
+  echo change >>src/app.txt
+  CROSS_REVIEW_CODEX_BIN="$BATS_TEST_TMPDIR/codex-broken" run seat high
+  assert_failure 6
+  assert_output --partial "- codex: unavailable (codex could not be started (exit 126))"
+}
+
 @test "a codex found on PATH inside the repository is never run: the seat falls through to ~/.local/bin, or to not installed" {
+  skip_if_cli_installed codex
   path_without codex
   mkdir -p "$PWD/bin"
   printf '#!/bin/sh\necho ran >"%s/codex.in-repo"\nexit 0\n' "$STUB_LOG" >bin/codex
@@ -153,6 +175,7 @@ real_gitleaks() {
 }
 
 @test "extras.sh find-cli follows the seat: an in-repo PATH hit is not a find" {
+  skip_if_cli_installed codex
   path_without codex
   mkdir -p "$PWD/bin"
   printf '#!/bin/sh\nexit 0\n' >bin/codex
@@ -178,6 +201,9 @@ real_gitleaks() {
   run scripts/cross-review.sh bogus
   assert_failure 2
   assert_output --partial "find-cli <codex|agy>"
+  # the description of find-cli is on header lines 10 and 11: a usage that stops at line 9 would not print it
+  assert_output --partial "prints where the seat finds the codex or agy CLI"
+  assert_output --partial "scripts/extras.sh uses it"
 }
 
 @test "codex the only provider and not installed: exit 6, the owed record says not installed, nothing is sent (guarantee 1)" {

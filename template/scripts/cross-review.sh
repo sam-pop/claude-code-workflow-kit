@@ -378,11 +378,13 @@ put() {
 res() { sed -n "s/^$2=//p" "$1/result" 2>/dev/null | tail -n 1; }
 
 # run_limited <secs> <cwd> <stdin-file> <stdout-file> <stderr-file> <argv.z> [<env.z>] (an env.z that is
-# unreadable or holds no KEY=VALUE entry gives 127 and starts nothing)
+# unreadable or holds no KEY=VALUE entry gives 126 and starts nothing)
 # Runs the NUL-separated command in argv.z in a new session with the three streams on files, never pipes, so
 # the prompt is in no shell variable. The process group's id is in <dir of stdout-file>/pid while it runs.
 # At the limit the group gets SIGTERM, 5 s later SIGKILL, and the exit status is 124. A command that cannot
-# start gives 127; a signal gives 128 plus its number.
+# start gives 126, the runner's own pre-start code (no CLI uses it: a failed env file, argv file or Popen means the
+# command never ran and nothing was handed to it); any other status, 127 included, is the command's own, so it
+# started. A signal gives 128 plus its number.
 # shellcheck disable=SC2329  # called by the adapters
 run_limited() {
   python3 -I - "$@" <<'PY' &
@@ -390,12 +392,12 @@ import os, signal, subprocess, sys, time
 secs, cwd, fin, fout, ferr, argvz = sys.argv[1:7]
 env = None  # the optional env.z: NUL-separated KEY=VALUE entries applied over the environment
 if len(sys.argv) > 7:
-    # An env file that cannot be read or holds no entry starts nothing (127): the caller asked for an
+    # An env file that cannot be read or holds no entry starts nothing (126): the caller asked for an
     # environment, and running without it would run the command with the real one (the real HOME).
     try:
         data = open(sys.argv[7], "rb").read()
     except OSError:
-        sys.exit(127)
+        sys.exit(126)
     env = dict(os.environ)
     n = 0
     for kv in data.split(b"\0"):
@@ -404,7 +406,7 @@ if len(sys.argv) > 7:
             env[os.fsdecode(k)] = os.fsdecode(v)
             n += 1
     if n == 0:
-        sys.exit(127)
+        sys.exit(126)
 pidf = os.path.join(os.path.dirname(fout), "pid")
 p = None
 pending = []  # a signal that arrives before Popen has returned is acted on right after
@@ -461,11 +463,11 @@ try:
     if argv and argv[-1] == b"":
         argv.pop()
     if not argv:
-        sys.exit(127)
+        sys.exit(126)
     p = subprocess.Popen(argv, cwd=cwd, stdin=open(fin, "rb"), stdout=open(fout, "wb"),
                          stderr=open(ferr, "wb"), start_new_session=True, env=env)
 except (OSError, ValueError):
-    sys.exit(127)
+    sys.exit(126)
 if pending:
     on_signal(pending[0], None)
 
@@ -512,12 +514,29 @@ badcfg() {
 }
 # CROSS_REVIEW_CODEX_BIN and CROSS_REVIEW_AGY_BIN: when set, an absolute path to an executable that does not
 # resolve inside the repository (a repository's own settings could otherwise point the seat at its own file).
-# in_repo <path>: succeeds when the path resolves (symlinks followed) to the repository or inside it.
+# in_repo <path>: succeeds when the path resolves (symlinks followed) to the repository or inside it. File identity
+# decides, not the spelling: the path and each of its parents are compared by (device, inode) with the repository
+# root, so a path in another case on a case-insensitive filesystem is still inside. Unresolvable counts as inside.
 in_repo() {
-  local real root
-  real=$(python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1") || return 0 # unresolvable: treat as inside
-  root=$(pwd -P)
-  [[ "$real" == "$root" || "$real" == "$root"/* ]]
+  local r
+  r=$(python3 -I -c '
+import os, sys
+try:
+    root = os.stat(os.getcwd())
+    p = os.path.realpath(sys.argv[1])
+    while True:
+        st = os.stat(p)
+        if (st.st_dev, st.st_ino) == (root.st_dev, root.st_ino):
+            break
+        q = os.path.dirname(p)
+        if q == p:
+            print("outside")
+            break
+        p = q
+except Exception:
+    pass
+' "$1" 2>/dev/null)
+  [[ "$r" != outside ]] # only a clean "outside" counts; any failure is inside (fail closed)
 }
 cli_bin_check() { # variable name
   local v
@@ -853,7 +872,11 @@ if ((${#done_list[@]} == 0)); then
   echo "earliest known reset: ${earliest:-unknown}"
   cmd="scripts/cross-review.sh $MODE ${range%%..*}"
   [[ "$MODE" == plan ]] && cmd="scripts/cross-review.sh plan $label"
-  if ((retry_now)); then
+  tl=""
+  ((${#ENABLED[@]} == 1)) && tl=$(res "$tmp/out/${ENABLED[0]}" toolarge)
+  if [[ -n "$tl" ]]; then # the only provider refused the size: waiting changes nothing
+    echo "retry: too large for $(res "$tmp/out/${ENABLED[0]}" title) ($tl-byte limit); turn on codex or split the change"
+  elif ((retry_now)); then
     echo "retry: run the cross-reviewer again ($cmd) now; a provider was not tried for lack of time."
   elif [[ -n "$earliest" ]]; then
     echo "retry: run the cross-reviewer again ($cmd) after that time."

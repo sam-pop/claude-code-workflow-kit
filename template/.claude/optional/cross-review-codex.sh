@@ -11,8 +11,9 @@
 # --ignore-user-config --skip-git-repo-check -o <file> -; the prompt is on stdin, the process starts in the
 # empty directory and no repository file is read.
 # Contract: adapter_run <prompt-file> <empty-dir> <out-dir> <limit-s> writes <out-dir>/result (put lines:
-# title, model, effort, status reported|unavailable, handed yes|no, reason, reset) and, when it reports,
-# <out-dir>/report.md. handed=yes means a process started with the prompt.
+# title, model, effort, status reported|unavailable, handed yes|no, reason, reset, and toolarge=<bytes> when the
+# prompt was refused for its size) and, when it reports, <out-dir>/report.md. handed=yes means a process started
+# with the prompt.
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   echo "cross-review-codex.sh is an adapter that scripts/cross-review.sh sources; run scripts/cross-review.sh instead" >&2
   exit 2
@@ -34,6 +35,12 @@ adapter_run() {
     --ignore-user-config --skip-git-repo-check -o "$out/report.md" - >"$out/argv.z"
   run_limited "$limit" "$empty" "$prompt" "$out/stdout" "$out/stderr" "$out/argv.z"
   rc=$?
+  if ((rc == 126)); then # the runner's own pre-start failure (argv file, exec): codex never ran, nothing was handed over
+    put "$out" status unavailable
+    put "$out" handed no
+    put "$out" reason "codex could not be started (exit 126)"
+    return 0
+  fi
   put "$out" handed yes
   last=$(grep -v '^[[:space:]]*$' "$out/stderr" 2>/dev/null | tail -n 1 | cut -c1-80)
   if ((rc == 124)); then
