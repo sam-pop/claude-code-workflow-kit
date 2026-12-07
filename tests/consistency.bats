@@ -145,8 +145,22 @@ PY
   done < <(shell_files | grep -v '\.bash$')
 }
 
-@test "codex-reviewer tells the relay to use a 600000 ms Bash timeout (R1-85)" {
-  grep -q 'timeout` set to `600000`' template/.claude/optional/codex-reviewer.md
+@test "cross-reviewer tells the relay to use a 600000 ms Bash timeout (R1-85)" {
+  grep -q 'timeout` set to `600000`' template/.claude/agents/cross-reviewer.md
+}
+
+@test "PROVIDERS in cross-review.sh is exactly the extras whose file is cross-review-<name>.sh, each with an adapter" {
+  want=$(sed -n 's/^PROVIDERS="\(.*\)"$/\1/p' template/scripts/cross-review.sh)
+  [[ -n "$want" ]]
+  got=$(sed -n '/^file_of() {/,/^}/p' template/scripts/extras.sh | sed -n 's/^ *\([a-z-]*\)) echo cross-review-.*\.sh ;;$/\1/p' | tr '\n' ' ' | sed 's/ $//')
+  assert_equal "$got" "$want"
+  for p in $want; do
+    [[ -f template/.claude/optional/cross-review-$p.sh && -x template/.claude/optional/cross-review-$p.sh ]] || fail "no executable adapter for $p"
+  done
+}
+
+@test "the SubagentStop matcher names the cross-reviewer, so its reports are saved" {
+  grep -q '"matcher": "reviewer|security-auditor|codex-reviewer|cross-reviewer|writer"' template/.claude/settings.json
 }
 
 @test "TAILOR.md says cross-model review is unavailable on Review-only (R1-85)" {
@@ -160,7 +174,7 @@ PY
 
 @test "every path kit 1.4 installed is still under template/ (no surprise retirements)" {
   # A 1.4 path is a template/ file, the active path of an extra's file, or retired on purpose.
-  retired=" handoff.md docs/glossary.md "
+  retired=" handoff.md docs/glossary.md .claude/optional/codex-reviewer.md scripts/codex-review.sh "
   while IFS= read -r p; do
     [[ -f "template/$p" ]] && continue
     case "$p" in

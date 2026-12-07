@@ -26,11 +26,16 @@ setup() {
 report() {
   local cov="${2:-read: src/app.js, src/old.js}"
   {
-    if [[ "${3:-}" == codex ]]; then echo "## Codex review: high main..worktree"; else echo "## Review: change"; fi
+    case "${3:-}" in
+      codex) echo "## Codex review: high main..worktree" ;;
+      antigravity) echo "## Antigravity review: high main..worktree" ;;
+      cross) echo "## Cross review: high main..worktree" ;;
+      *) echo "## Review: change" ;;
+    esac
     echo
     echo "### Summary"
     echo "ok"
-    if [[ "${3:-}" != codex ]]; then printf '\n### Run\ntier: Medium\n'; fi
+    if [[ -z "${3:-}" ]]; then printf '\n### Run\ntier: Medium\n'; fi
     printf '\n### Checks\nlint: 0\n\n### Standards\n%s\n\n### Spec\n\n### Considered, below threshold\n\n### Not reviewed\nnone\n\n### Coverage\n%s\n' "$1" "$cov"
   } >"$REPORT"
 }
@@ -122,6 +127,20 @@ verify() { scripts/verify-review.sh "$REPORT"; }
   run verify
   assert_success
   assert_line "status: complete"
+}
+
+@test "antigravity and cross reports without ### Run are complete, whatever the file is called" {
+  for kind in antigravity cross; do
+    report $'- [ ] [90] src/app.js:3 — wrong\n  > const total' "read: src/app.js, src/old.js" "$kind"
+    run verify
+    assert_success
+    assert_line "status: complete"
+  done
+  report $'- [ ] [90] src/app.js:3 — wrong\n  > const total' "read: src/app.js, src/old.js" cross
+  mv "$REPORT" docs/reviews/2026-01-01-000000-abc-antigravity.md
+  sed -i.bak 's/^## Cross review:/## Review:/' docs/reviews/2026-01-01-000000-abc-antigravity.md
+  run scripts/verify-review.sh docs/reviews/2026-01-01-000000-abc-antigravity.md
+  assert_success
 }
 
 @test "no base branch: coverage is not checked" {
