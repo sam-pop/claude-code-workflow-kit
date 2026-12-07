@@ -359,7 +359,7 @@ run_adapter() {
   assert_equal "$(agy_calls)" 0
 }
 
-@test "the runner exits 126 (its own pre-start code, which no CLI uses) and starts nothing when its env file is missing, a directory, empty or holds no KEY=VALUE entry" {
+@test "the runner exits 126 (its own pre-start failure; a CLI's own 126 counts the same) and starts nothing when its env file is missing, a directory, empty or holds no KEY=VALUE entry" {
   mkdir -p "$BATS_TEST_TMPDIR/o" "$BATS_TEST_TMPDIR/dir.z"
   : >"$BATS_TEST_TMPDIR/empty.z"
   printf 'junk\0' >"$BATS_TEST_TMPDIR/junk.z"
@@ -393,8 +393,18 @@ run_adapter() {
   chmod +x "$BATS_TEST_TMPDIR/agy-127"
   CROSS_REVIEW_AGY_BIN="$BATS_TEST_TMPDIR/agy-127" run seat high
   assert_failure 6
-  assert_output --partial "- antigravity: unavailable, prompt handed over (agy could not be started (exit 127))"
-  refute_output --partial "- antigravity: unavailable (agy could not be started"
+  assert_output --partial "- antigravity: unavailable, prompt handed over (agy exited 127 after starting)"
+  refute_output --partial "- antigravity: unavailable (agy"
+}
+
+@test "agy that passes the preflight and then cannot be executed in the main run (exit 126 from the runner) is unavailable and not handed over" {
+  printf '#!/bin/sh\nif [ "$1" = usage ]; then chmod -x "$0"; exec "%s/tests/stubs/agy" "$@"; fi\nexit 0\n' "$REPO_ROOT" >"$BATS_TEST_TMPDIR/agy-eacces"
+  chmod +x "$BATS_TEST_TMPDIR/agy-eacces"
+  CROSS_REVIEW_AGY_BIN="$BATS_TEST_TMPDIR/agy-eacces" run seat high
+  assert_failure 6
+  assert_output --partial "- antigravity: unavailable (agy could not be started (exit 126))"
+  refute_output --partial "prompt handed over"
+  [[ ! -x "$BATS_TEST_TMPDIR/agy-eacces" ]] # the preflight ran, and the main run met the mode change
 }
 
 @test "two result events in the stream: the last one is classified" {

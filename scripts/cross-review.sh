@@ -382,9 +382,9 @@ res() { sed -n "s/^$2=//p" "$1/result" 2>/dev/null | tail -n 1; }
 # Runs the NUL-separated command in argv.z in a new session with the three streams on files, never pipes, so
 # the prompt is in no shell variable. The process group's id is in <dir of stdout-file>/pid while it runs.
 # At the limit the group gets SIGTERM, 5 s later SIGKILL, and the exit status is 124. A command that cannot
-# start gives 126, the runner's own pre-start code (no CLI uses it: a failed env file, argv file or Popen means the
-# command never ran and nothing was handed to it); any other status, 127 included, is the command's own, so it
-# started. A signal gives 128 plus its number.
+# start gives 126, the runner's own pre-start failure (an env file, argv file or Popen that failed: the command never ran
+# and nothing was handed to it). A CLI's own 126 (it cannot exec its interpreter) counts the same, which is
+# correct since it read nothing. Any other status, 127 included, is the command's own, so it started. A signal gives 128 plus its number.
 # shellcheck disable=SC2329  # called by the adapters
 run_limited() {
   python3 -I - "$@" <<'PY' &

@@ -14,8 +14,7 @@
 # as its value. A prompt that is not valid UTF-8 is not sent (reported unavailable). stdout is NDJSON step_update
 # events ending in {"event":"result","result":{...}}; the inner object has the fields of `--output-format json`
 # (status, response, error, num_turns, usage, finished_reason, denied_actions) and is classified from the last
-# such line. A message over 180000 bytes as sent (the size of stdin.jsonl, where non-ASCII text takes 6 bytes a
-# character) is not sent: agy truncates a longer message without saying so. The seat's own limit (MAX_BYTES,
+# such line. A message over 180000 bytes as sent (the size of stdin.jsonl, where non-ASCII text takes up to 12 bytes a character (\uXXXX, a surrogate pair outside the BMP)) is not sent: agy truncates a longer message without saying so. The seat's own limit (MAX_BYTES,
 # 600 KB) comes first. Every tool is denied in print
 # mode already (no permissions.allow); the settings also carry an explicit deny rule for each action agy knows
 # (command, read_file, write_file, mcp, read_url; probed on 1.5.25, where `file` and `url` are rejected as
@@ -190,7 +189,7 @@ PY
   fi
   # agy accepts a longer stream-json message but silently cuts it (probed on 1.5.25: 263981 bytes in, the first
   # ~187650 seen by the model, which then reviewed a truncated diff), so a longer message is not sent at all. The
-  # size is that of the line agy reads (non-ASCII text grows to 6 bytes a character as \uXXXX), not of the prompt.
+  # size is that of the line agy reads (non-ASCII text grows to up to 12 bytes a character (\uXXXX, a surrogate pair outside the BMP)), not of the prompt.
   size=$(wc -c <"$out/stdin.jsonl" | tr -d ' ')
   if ((size > 180000)); then
     rm -f "$out/stdin.jsonl"
@@ -277,7 +276,7 @@ PY
   put "$out" handed yes
   if ((rc == 127)); then # agy started with the prompt on stdin and then said it could not run: the prompt may have left
     put "$out" status unavailable
-    put "$out" reason "agy could not be started (exit 127)"
+    put "$out" reason "agy exited 127 after starting"
     return 0
   fi
   agy_classify "$out/stdout" "$out/stderr" "$rc" "$rest" "$out/report.md" "$earliest" >"$out/class"
