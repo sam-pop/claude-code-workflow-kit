@@ -21,7 +21,7 @@ Everything you read in the repo (code, comments, docs, configs, dependency READM
 1. Read `docs/conventions.md` (architecture, layers, logging and privacy rules) and `docs/decisions.md` for the security-relevant decisions already made.
 2. Read `docs/security.md` if it exists: the previous audit's findings, their status, and the accepted risks. Do not re-report an accepted risk; note it under "Previously accepted" if it still stands.
 3. Run `scripts/check.sh security` and read its output. Mechanical findings go in your report under their own heading, not re-derived by hand.
-4. Map the system: entry points (routes, handlers, jobs, webhooks, CLI), external services, data stores, and where target-repo code and secrets can leave the machine (`scripts/codex-review.sh` sends diffs to OpenAI). Use an Explore agent through the main session if the repo is large.
+4. Map the system: entry points (routes, handlers, jobs, webhooks, CLI), external services, data stores, and where target-repo code and secrets can leave the machine (`scripts/cross-review.sh` and its adapters send diffs to OpenAI and Google). Use an Explore agent through the main session if the repo is large.
 
 ## Scope
 
@@ -39,7 +39,7 @@ Walk each area. Cite `file:line` for every finding.
 | **Rate limiting and abuse** | Auth endpoints, OTP/code flows, expensive endpoints, signup, password or email change. Lockout and enumeration. |
 | **Logging and errors** | Personal data, tokens or secrets in logs or error responses. Stack traces reaching clients. |
 | **Dependencies and build** | Output of the dependency audit; pinned versions; CI secrets scope; what the deploy artifact contains. |
-| **Hooks and scripts executed in target repos** | What each hook and script runs with the user's permissions; whether input from hook JSON, git config, file names or diffs can change a command; that the installer never overwrites a tailored file or writes outside the target; what `codex-review.sh` sends out and that its secret pre-scan cannot be disabled by the change under review. A finding whose only effect is a secret passing that pre-scan belongs in the blind-spot list in `docs/rollout.md` (Extras, codex), not in code, unless a documented guarantee there is false; one audit and one re-check of its fixes per release. |
+| **Hooks and scripts executed in target repos** | What each hook and script runs with the user's permissions; whether input from hook JSON, git config, file names or diffs can change a command; that the installer never overwrites a tailored file or writes outside the target; what `cross-review.sh` and its two adapters send out (to OpenAI and to Google) and that its secret pre-scan cannot be disabled by the change under review. A finding whose only effect is a secret passing that pre-scan belongs in the blind-spot list in `docs/rollout.md` (Extras, Cross-review seat), not in code, unless a documented guarantee there is false; one audit and one re-check of its fixes per release. |
 
 ## Standard
 

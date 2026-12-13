@@ -9,7 +9,7 @@
 #
 #   The model that wrote the code never reviews it: writer and reviewer differ in every profile.
 #   lite is for Pro ($20) plans; never set Sonnet below high (medium: -7 to -15 points). max is experimental.
-#   Cross-model review (Codex) is its own extra: scripts/extras.sh on codex
+#   Cross-model review (Codex, Antigravity) is its own extra: scripts/extras.sh on codex or on antigravity
 #
 # max is a hypothesis, not a measured gain: no comparative Fable-vs-Opus data exists for reviewing or
 # security auditing (only within-model effort deltas), and Fable barely gains from effort.
@@ -44,7 +44,7 @@ for a in "$@"; do
       profile="$a"
       ;;
     --cross)
-      echo "cross-model review: scripts/extras.sh on codex" >&2
+      echo "cross-model review: scripts/extras.sh on codex or on antigravity" >&2
       exit 2
       ;;
     *)
