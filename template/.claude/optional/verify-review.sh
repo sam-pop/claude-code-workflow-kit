@@ -15,7 +15,7 @@
 # Exit codes: 0 complete and every quote verified, 1 issues found, 2 usage or unreadable report.
 # Environment: BASE_BRANCH.
 # Base branch: $BASE_BRANCH, else origin/HEAD, else main. origin/<base> is used before a local <base>
-# (as in scripts/codex-review.sh; scripts/check.sh is local-first); BASE_BRANCH=refs/heads/<name>
+# (as in scripts/cross-review.sh; scripts/check.sh is local-first); BASE_BRANCH=refs/heads/<name>
 # picks a local branch. No base: coverage is not checked. Needs python3 3.8+ (standard library only). Writes nothing; the caller appends.
 set -uo pipefail
 [[ $# -eq 1 && -f "$1" ]] || {
@@ -56,7 +56,9 @@ try:
 except OSError:
     sys.exit(2)
 lines = text.split("\n")
-codex = report.endswith("-codex.md") or text.lstrip().startswith("## Codex review:")
+# A cross-review report (one provider, or both) is a second opinion: no ### Run block.
+cross = report.endswith(("-codex.md", "-antigravity.md", "-cross.md")) or \
+    text.lstrip().startswith(("## Codex review:", "## Antigravity review:", "## Cross review:"))
 
 # Sections by "### " heading, outside fenced code. A previous Verification block is ignored.
 sections, cur, fence = {}, None, False
@@ -69,7 +71,7 @@ for ln in lines:
         continue
     if cur is not None:
         sections[cur].append(ln)
-need = [s for s in SECTIONS if not (codex and s == "Run")]
+need = [s for s in SECTIONS if not (cross and s == "Run")]
 missing = [s for s in need if s not in sections]
 
 # Base and changed files.

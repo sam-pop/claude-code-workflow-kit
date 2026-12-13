@@ -1,6 +1,7 @@
 {
   "env": {
-    "CLAUDE_CODE_FORK_SUBAGENT": "0"
+    "CLAUDE_CODE_FORK_SUBAGENT": "0",
+    "CROSS_REVIEW_HIGH_BOTH_UNTIL": "2026-12-20"
   },
   "permissions": {
     "ask": [
@@ -54,7 +55,7 @@
     ],
     "SubagentStop": [
       {
-        "matcher": "reviewer|security-auditor|codex-reviewer|writer",
+        "matcher": "reviewer|security-auditor|codex-reviewer|cross-reviewer|writer",
         "hooks": [
           {
             "type": "command",

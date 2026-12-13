@@ -98,7 +98,7 @@ if [[ -f .claude/agents/writer.md && -f .claude/agents/reviewer.md ]]; then
   rm_=$(front .claude/agents/reviewer.md model)
   [[ -n "$wm" && "$wm" == "$rm_" ]] && warn "reviewer and writer both use model: $wm: the reviewer runs on the writer's model; it reviews its own family's code (give one of them another model:)"
 fi
-# Extras (scripts/extras.sh): warnings about a half-enabled extra, Codex, and CODEX_API_KEY.
+# Extras (scripts/extras.sh): warnings about a half-enabled extra, a missing codex or agy CLI, the retired 1.8 relay, and CODEX_API_KEY.
 if [[ -f scripts/extras.sh ]]; then
   bash scripts/extras.sh status 2>/dev/null | grep '^warn:'
 fi

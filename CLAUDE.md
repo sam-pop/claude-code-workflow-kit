@@ -59,7 +59,7 @@ Run agents in the foreground, one at a time, and wait for each report before sta
 
 Agents brief each other through the delegation prompt: name the change, the files, the blueprint if any and the base branch.
 
-Extras that are on (`scripts/extras.sh status`) add rules: follow each one's section in `template/docs/rollout.md`, Extras. With **profiles** on, its risk tiers and writer ladder authorise passing the Agent tool's `effort` parameter, never `model`, and the rung and risk tier go in each writer and reviewer prompt. With **codex** on, its plan review runs on the planner's blueprint before the owner's question round. This repo has profiles, verify-review and metrics on and codex off.
+Extras that are on (`scripts/extras.sh status`) add rules: follow each one's section in `template/docs/rollout.md`, Extras. With **profiles** on, its risk tiers and writer ladder authorise passing the Agent tool's `effort` parameter, never `model`, and the rung and risk tier go in each writer and reviewer prompt. With **codex** or **antigravity** on, the cross-reviewer's plan review runs on the planner's blueprint before the owner's question round. This repo has profiles, verify-review, metrics, codex and antigravity on; High diffs run both providers through 2026-12-20.
 
 ## Recording
 
@@ -69,4 +69,4 @@ Extras that are on (`scripts/extras.sh status`) add rules: follow each one's sec
 
 ## Environment
 
-No secrets and no services. Without `npm ci` and `scripts/tools.sh install`, `scripts/check.sh` fails and names the missing tool. Tests need no network; they use stubs in `tests/stubs/` for codex, gitleaks, timeout and claude unless `KIT_REQUIRE_REAL_TOOLS=1`.
+No secrets and no services. Without `npm ci` and `scripts/tools.sh install`, `scripts/check.sh` fails and names the missing tool. Tests need no network; they use stubs in `tests/stubs/` for codex, agy, gitleaks, timeout and claude unless `KIT_REQUIRE_REAL_TOOLS=1`.

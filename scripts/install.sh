@@ -25,8 +25,9 @@
 # Extras: a file under template/.claude/optional/ is an extra's, off there; on, it lives at its active
 # path (.claude/agents/<f>.md, scripts/<f>.sh). An upgrade updates it where it is, so an extra stays
 # on or off as the repo had it; the manifest keys it by its .claude/optional/ path. A fresh install
-# puts every extra off. An extra the kit no longer ships is listed as retired, at the path where the
-# repo has the file (its active path when the extra was on), and is never deleted.
+# puts every extra off; an extra a newer kit moved to another file (RENAMED_FROM) arrives on when the
+# repo had the old file at its active path. An extra the kit no longer ships is listed as retired, at
+# the path where the repo has the file (its active path when the extra was on), and is never deleted.
 # Writes only inside the target: a destination, .kit sibling or state file whose real path leaves it
 # (a symlinked directory or a symlink) refuses the whole run before anything is written. Only files
 # this run writes get their mode set: executable when the kit's copy is, and every .sh.
@@ -118,6 +119,8 @@ upgrade, dry, force = mode == "upgrade", dry == "1", force == "1"
 today = datetime.date.today().isoformat()
 
 NEVER_READD = {"TAILOR.md", "HOW-TO-USE.md"}
+# An extra that 1.9 moved to a new file: a repo that had the old file active (the extra on) gets the new one active.
+RENAMED_FROM = {".claude/optional/cross-review-codex.sh": ".claude/agents/codex-reviewer.md"}
 # Extras that older kits ran as core: on upgrade from a manifest without them they arrive on.
 ON_FOR_OLDER = {".claude/optional/review-stats.sh"}  # doctor.sh printed the review stats before 1.6
 
@@ -237,6 +240,8 @@ def dst_of(rel):
     if present(act):
         return act
     if rel in ON_FOR_OLDER and rel not in old and act not in old:
+        return act
+    if RENAMED_FROM.get(rel) and present(RENAMED_FROM[rel]) and rel not in old and act not in old:
         return act
     return rel
 

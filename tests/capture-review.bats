@@ -15,15 +15,43 @@ stop_json() { python3 -I -c 'import json,sys; print(json.dumps({"last_assistant_
 handback_json() { python3 -I -c 'import json,sys; print(json.dumps({"tool_input": {"message": sys.argv[1]}}))' "$1"; }
 saved() { find docs/reviews -name '*-*.md' | sort; }
 
-@test "review, security, codex and stuck reports are saved with their kind as suffix" {
-  for pair in "## Review: x|review" "## Security audit: x|security" "## Codex review: x|codex" "## STUCK: x|stuck"; do
+@test "review, security, codex, antigravity, cross, owed and stuck reports are saved with their kind as suffix" {
+  for pair in "## Review: x|review" "## Security audit: x|security" "## Codex review: x|codex" "## STUCK: x|stuck" \
+    "## Antigravity review: x|antigravity" "## Antigravity plan review: x|antigravity-plan" "## Cross review: x|cross" \
+    "## Cross plan review: x|cross-plan" "## Cross review owed: x|owed"; do
     stop_json "${pair%%|*}"$'\nbody' | scripts/capture-review.sh stop
     run saved
     assert_output --regexp "-${pair##*|}\.md"
   done
-  assert_equal "$(saved | wc -l | tr -d ' ')" 4
+  assert_equal "$(saved | wc -l | tr -d ' ')" 9
   f=$(saved | grep -- '-review.md$')
   assert_equal "$(head -2 "$f")" $'## Review: x\nbody'
+}
+
+@test "antigravity and cross reports are verified; plan kinds and owed records never are" {
+  on_branch_with_readme_change
+  for first in "## Antigravity review: high" "## Cross review: high"; do
+    stop_json "$first"$'\n\n### Summary\nok' | scripts/capture-review.sh stop
+  done
+  for first in "## Antigravity plan review: p.md" "## Cross plan review: p.md" "## Cross review owed: high"; do
+    stop_json "$first"$'\n\n### Summary\nok' | scripts/capture-review.sh stop
+  done
+  for f in docs/reviews/*-antigravity.md docs/reviews/*-cross.md; do grep -q '^### Verification$' "$f"; done
+  for f in docs/reviews/*-antigravity-plan.md docs/reviews/*-cross-plan.md docs/reviews/*-owed.md; do
+    ! grep -q Verification "$f"
+  done
+}
+
+@test "an owed record routes by the commit it names, into the worktree whose HEAD is that commit" {
+  git checkout -q -b other
+  echo x >other.txt && git add other.txt && git commit -qm other
+  sha=$(git rev-parse --short HEAD)
+  git checkout -q -
+  git worktree add -q "$BATS_TEST_TMPDIR/wt" other
+  stop_json "## Cross review owed: high origin/main..worktree — commit $sha"$'\nseat: fallback' | scripts/capture-review.sh stop
+  run find "$BATS_TEST_TMPDIR/wt/docs/reviews" -name "*-$sha-owed.md"
+  assert_output --regexp -- "-$sha-owed\.md$"
+  assert_equal "$(saved | wc -l | tr -d ' ')" 0
 }
 
 @test "any other message is ignored" {
