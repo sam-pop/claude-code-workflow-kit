@@ -1,0 +1,76 @@
+# project.config.yml: settings for scripts/roadmap/roadmap.sh.
+# Replace every value written in double curly braces, then run: scripts/roadmap/roadmap.sh check --offline
+# The file is a small subset of YAML: comments, "key: value", groups indented 2 spaces, and lists with one
+# "- " line per entry. Not supported (the check refuses them): tabs, anchors, tags, [flow] or {flow} syntax,
+# values spread over several lines, and duplicate or unknown keys. Quote a value that holds ": " or starts
+# with * or &. A word such as yes or on is plain text here, never a boolean.
+
+version: 1
+repo: {{OWNER}}/{{REPO}}
+base_branch: main
+
+# The GitHub Project (board) for this repo. number 0 means: find the board by title, or create it.
+board:
+  owner: {{OWNER}}
+  number: 0
+  title: {{REPO}} Roadmap
+
+# One entry per milestone, in the order they are worked. due is optional (YYYY-MM-DD).
+milestones:
+  - title: {{MILESTONE_TITLE}}
+    description: {{MILESTONE_DESCRIPTION}}
+    # due: 2030-01-31
+
+# One entry per area; each becomes an "area:<name>" label. Names have no spaces.
+areas:
+  - name: {{AREA_NAME}}
+    description: {{AREA_DESCRIPTION}}
+
+# Path patterns that decide how much review a change needs: a change touching a high pattern is high risk.
+# Replace the examples with your own.
+risk_tiers:
+  high:
+    - "**/auth/**"
+    - "**/migrations/**"
+  medium:
+
+# The most pieces of work in progress at once (docs/RULES.md, Work in progress).
+wip_cap: 3
+
+# When work may start. Checked for form only: nothing acts on it yet.
+active_hours:
+  timezone: UTC
+  start: "09:00"
+  end: "18:00"
+  days:
+    - mon
+    - tue
+    - wed
+    - thu
+    - fri
+
+# Where the module keeps its plans and state. A relative path starts at the main checkout of this repo, so
+# every worktree uses the same directory. Keep it outside the repo, or git-ignore it.
+data_dir: ../{{REPO}}-roadmap-data
+
+# Checked for form only: nothing sends notifications yet.
+notifications:
+  prefix: ""
+  events:
+  channel: none
+
+# A naming theme for the fixtures and sample data you create, for example: pirates.
+fixtures:
+  theme: ""
+
+# Adopting an existing backlog document. label_map turns the labels the document uses into labels this
+# repo has, for example:  bug: bug
+adopt:
+  label_map:
+  extract_model: haiku
+
+# Ignored folders your tools rebuild, which cleanup may delete along with an idle, merged worktree, in addition to
+# its built-in list (node_modules and similar). An ignored file that is not listed here keeps its worktree.
+cleanup:
+  regenerable:
+    - node_modules

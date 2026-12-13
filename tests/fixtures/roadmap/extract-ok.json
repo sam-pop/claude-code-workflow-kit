@@ -1,0 +1,58 @@
+{
+ "type": "result",
+ "subtype": "success",
+ "is_error": false,
+ "result": "",
+ "structured_output": {
+  "rows": [
+   {
+    "title": "Fix login redirect after sign-in",
+    "body": "After sign-in the user lands on a blank page when the return URL has a query string. Seen on Safari.",
+    "source_prefix": "**Fix login redirect.** After sign-in the user lands on a blank page when the return URL has a query string.",
+    "labels": [
+     "bug"
+    ],
+    "milestone": "M1 First release",
+    "priority": "P1",
+    "effort": "S",
+    "workstream": null,
+    "parent_prefix": null
+   },
+   {
+    "title": "Add CSV export for the invoice list",
+    "body": "Export the invoice list as CSV, with a size cap before it ships.",
+    "source_prefix": "**Add CSV export** for the invoice list.",
+    "labels": [
+     "Type: Feature"
+    ],
+    "milestone": null,
+    "priority": "P2",
+    "effort": "M",
+    "workstream": "Billing",
+    "parent_prefix": null
+   },
+   {
+    "title": "Include the totals row in the CSV export",
+    "body": "The export ends with a totals row.",
+    "source_prefix": "Include the totals row.",
+    "labels": [],
+    "milestone": null,
+    "priority": null,
+    "effort": null,
+    "workstream": null,
+    "parent_prefix": "**Add CSV export** for the invoice list."
+   },
+   {
+    "title": "Rotate the staging API key",
+    "body": "Only the owner has console access to rotate the key.",
+    "source_prefix": "Rotate the staging API key; only the owner has console access.",
+    "labels": [],
+    "milestone": null,
+    "priority": "P3",
+    "effort": "S",
+    "workstream": null,
+    "parent_prefix": null
+   }
+  ]
+ }
+}

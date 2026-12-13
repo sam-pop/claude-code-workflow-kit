@@ -59,7 +59,7 @@ Run agents in the foreground, one at a time, and wait for each report before sta
 
 Agents brief each other through the delegation prompt: name the change, the files, the blueprint if any and the base branch.
 
-Extras that are on (`scripts/extras.sh status`) add rules: follow each one's section in `template/docs/rollout.md`, Extras. With **profiles** on, its risk tiers and writer ladder authorise passing the Agent tool's `effort` parameter, never `model`, and the rung and risk tier go in each writer and reviewer prompt. With **codex** or **antigravity** on, the cross-reviewer's plan review runs on the planner's blueprint before the owner's question round. This repo has profiles, verify-review, metrics, codex and antigravity on; High diffs run both providers through 2026-12-20.
+Extras that are on (`scripts/extras.sh status`) add rules: follow each one's section in `template/docs/rollout.md`, Extras. With **profiles** on, its risk tiers and writer ladder authorise passing the Agent tool's `effort` parameter, never `model`, and the rung and risk tier go in each writer and reviewer prompt. With **codex** or **antigravity** on, the cross-reviewer's plan review runs on the planner's blueprint before the owner's question round. With **roadmap** on, every piece of work starts from a GitHub issue; read `template/docs/rollout.md`, Extras, roadmap, once per session. This repo has profiles, verify-review, metrics, codex and antigravity on and roadmap off; High diffs run both providers through 2026-12-20.
 
 ## Recording
 

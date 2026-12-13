@@ -1,0 +1,25 @@
+{
+ "calls": {},
+ "issues": {
+  "acme/widgets": []
+ },
+ "labels": {
+  "acme/widgets": []
+ },
+ "milestones": {
+  "acme/widgets": []
+ },
+ "owners": {
+  "acme": {
+   "id": "O_acme",
+   "type": "Organization"
+  }
+ },
+ "projects": [],
+ "repos": {
+  "acme/widgets": {
+   "id": "R_widgets"
+  }
+ },
+ "seq": {}
+}
