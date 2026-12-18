@@ -9,6 +9,7 @@ What it does:
 - `roadmap.sh adopt` turns a TODO file into one issue per entry, then marks the file as frozen.
 - `merge-when-green.sh` merges one pull request when every check on its exact head has passed.
 - `cleanup.sh` removes worktrees and local branches whose work has landed.
+- `release-prod-checks.sh` lists the `Prod check:` line of every pull request a release ships, and exits 1 on an unmapped commit, a failed `gh` call or a missing or invalid line.
 
 Every GitHub write is a dry run unless you pass `--apply`. Nothing here changes or deletes a board field that already exists.
 
@@ -132,6 +133,7 @@ Exit codes: 0 merged, or no longer open (dry run: it would merge after one more 
 
 - removes a worktree under `.claude/worktrees/` whose branch is merged into `origin/<base>`, with no uncommitted or untracked file, not locked, no file touched for two hours, and no ignored file that exists nowhere else (build output and dependency folders do not count; `cleanup.regenerable` adds more);
 - deletes a local branch that is an ancestor of `origin/<base>` and that no worktree has checked out (a squash-merged branch is not an ancestor, so it is kept: delete it by hand);
+- before that, copies the untracked `docs/reviews/*.md` of every inspected worktree to the main checkout's `docs/reviews/` (`cp -n`: never over an existing file; a dry run prints the copy) and prints `review reports backed up: <n>`; such a worktree is kept, as it holds an untracked file;
 - runs `git worktree prune`.
 
 Every other worktree is only reported, and so is one whose `.git` file does not name this repository's own admin directory for it (and that directory the worktree back): no git command is run in it. For the others, git runs through that admin directory (`--git-dir` and `--work-tree`), with `--untracked-files=normal` so `status.showUntrackedFiles=no` cannot hide a file, and a failing `git status` keeps the worktree. The dry run lists every action `--apply` would take, including the deletion of the branch of a worktree it would remove. Nothing remote is changed. With git older than 2.36 worktrees are listed and none is removed. Needs only bash and git (and python3 when `project.config.yml` exists).

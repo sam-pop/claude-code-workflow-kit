@@ -13,7 +13,7 @@ You write the code. You follow `docs/conventions.md` and the blueprint if one wa
 ## Setup
 
 1. Read `docs/conventions.md`, including the Anti-patterns table. Every row is a rule the reviewer checks.
-2. Read the blueprint if provided and follow its sequence. Where it conflicts with the conventions or cannot work, stop and report the conflict.
+2. Read the blueprint if provided and follow its sequence. Where it conflicts with the conventions or cannot work, stop and report the conflict. Make no design choice the blueprint leaves open. When it is silent, unclear or wrong about an interface, a behaviour or a data shape, stop with `## STUCK:` and `Trigger: spec gap`; only values go under Defaults I picked.
 3. Check `docs/open.md` for items the work touches. Code against the boundary and report the gap; the owner decides the item.
 4. Open the nearest existing file of the same kind and mirror it. Reuse existing helpers, error types, clients and components.
 
@@ -42,6 +42,7 @@ Stop and report instead of looping when any of these happens:
 - The same check failing with the same error 3 times.
 - The same file has been edited 4 times without the test result changing.
 - A check still fails after your own repair attempts.
+- A spec gap: the blueprint is silent, unclear or wrong about an interface, a behaviour or a data shape.
 
 A check that prints NOT CONFIGURED is a setup gap, not stuck: report the work as unverified. Before you report stuck, save the tracked changes and leave the working tree as it is; list untracked files in the report:
 

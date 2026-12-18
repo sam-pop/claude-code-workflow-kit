@@ -37,6 +37,17 @@ The planner states a tier for each larger change and the main session confirms i
 
 With the **profiles** extra on, the tier also sets the reviewer's effort (see Extras, profiles).
 
+### Review seats
+
+| Tier | Seats, in order |
+|---|---|
+| Low, Medium | One cross-review (`scripts/cross-review.sh diff <base>`) when a provider extra is on; otherwise, or when it exits 3 or 6, the reviewer agent |
+| High | The cross-review (`high <base>`), then the reviewer agent once; with profiles on, pass it `model: "fable"` (High only) |
+
+Each seat reviews once and gets one fix round. After the fix, a re-check covers only the fix range and the findings it answers; a second full round needs the owner. The pull request records the seats on its `Seats:` line.
+
+`diff` is `high` without the both-on-High window (`CROSS_REVIEW_HIGH_BOTH_UNTIL` is ignored), so a Low or Medium change gets one provider's report.
+
 ## Extras
 
 The kit's core is the process, the agents, `scripts/check.sh`, the lint hook and the capture hook. Everything else is an extra, off in a fresh install. An extra is its files: dormant in `.claude/optional/`, active at `.claude/agents/<file>.md` or `scripts/<file>.sh`; `roadmap` is a directory, dormant at `.claude/optional/roadmap/` and active at `scripts/roadmap/`. Core scripts call an extra's script only when it is active.
@@ -63,8 +74,8 @@ Every extra is one file, or one directory for `roadmap`; switching moves it and 
 The cross-reviewer is the one agent that asks another model family for a second opinion; the providers behind it are the extras `codex` and `antigravity`, one adapter script each. `.claude/agents/cross-reviewer.md` is installed in every repo and runs exactly one command, `scripts/cross-review.sh`, which exits 3 ("cross-model review is off", or no provider in `CROSS_REVIEW_ORDER` is on) while no provider extra is on or none is in the order. The script owns everything that must hold whichever provider answers: the prompt, the secret scan, the trust check, the time budget and the output. A provider adapter (`scripts/cross-review-codex.sh`, `scripts/cross-review-antigravity.sh`; dormant in `.claude/optional/`) only starts its CLI. Cross-review is not available on Review-only: the script reviews its own repo, not someone else's PR. It never blocks.
 
 - **Plan review.** On a larger change, save the planner's blueprint as a `*.md` file at a path that is not git-ignored (for example `docs/plans/<change>.md`) and run the cross-reviewer on it (`scripts/cross-review.sh plan <file>`) before the owner's question round. Show its objections (gaps, wrong assumptions, the risk tier, missing tests, a simpler alternative) next to the planner's questions. Only the plan text leaves, after the same gitleaks scan; no repository files and no diff.
-- **Diffs and releases.** After the reviewer on High-risk diffs (`scripts/cross-review.sh high <base>`) and once before a release (`scripts/cross-review.sh release`). Each review ends with one line, `VERDICT: MERGE`, `VERDICT: NEEDS FIXES` or `VERDICT: BLOCK`; when a provider leaves it out, or dresses it (bold, backticks), the seat appends the exact line, and a missing verdict becomes `NEEDS FIXES` with a note, never `MERGE`.
-- **Triage, never a gate.** Show the owner where it agrees with the Claude reviewer (confidence goes up) and what only the other model raised. Check each finding against the diff. If it raises no unique accepted finding across 8+ High-risk diffs, move it to pre-release only.
+- **Diffs and releases.** After the reviewer on High-risk diffs (`scripts/cross-review.sh high <base>`; on Low and Medium, `diff <base>`, see Review seats) and once before a release (`scripts/cross-review.sh release`). Each review ends with one line, `VERDICT: MERGE`, `VERDICT: NEEDS FIXES` or `VERDICT: BLOCK`; when a provider leaves it out, or dresses it (bold, backticks), the seat appends the exact line, and a missing verdict becomes `NEEDS FIXES` with a note, never `MERGE`.
+- **Triage, never a gate.** The cross-review is the gate on Low and Medium (Review seats); everywhere else it stays a second opinion. Show the owner where it agrees with the Claude reviewer (confidence goes up) and what only the other model raised. Check each finding against the diff. If it raises no unique accepted finding across 8+ High-risk diffs, move it to pre-release only.
 - **Modes.** Set these in the session environment (the `env` block of `.claude/settings.json`); the guard allows no `VAR=…` prefix on the command, and any invalid value exits 2 with nothing sent.
 
   | Variable | Values | Default |
@@ -129,7 +140,7 @@ Why: the model that wrote the code never reviews it, so writer and reviewer are 
 
 Agents use model aliases, so they move to new model versions automatically. **Fable billing**: on Pro and standard Team plans Fable bills usage credits from the first request. Interactive sessions ask for consent first, but `claude -p` and Agent SDK runs bill **without asking**, and background or Remote sessions drop the turn after 5 minutes waiting for consent. Set a cap in `/usage-credits` before choosing **max**. `scripts/check.sh doctor` warns about settings that silently undo the setup (`CLAUDE_CODE_EFFORT_LEVEL`, forced subagent models, a reviewer on the writer's model).
 
-**Reviewer effort by risk tier.** Pass it as the Agent tool's `effort` parameter; this section authorises that. Never below `medium`, and never a different `model`: the reviewer stays off the writer's model.
+**Reviewer effort by risk tier.** Pass it as the Agent tool's `effort` parameter; this section authorises that. Never below `medium`, and never a different `model` (the one exception is below, in Review seats): the reviewer stays off the writer's model.
 
 | Tier | Reviewer `effort` |
 |---|---|
@@ -154,7 +165,7 @@ NOT CONFIGURED checks and Warnings never trigger escalation. Each rung is a fres
 | lite, standard | sonnet/high | sonnet/xhigh | none | stop |
 | max | opus/medium | opus/high | opus/xhigh | stop |
 
-Stop means the briefs go to the planner and the owner is told. Name the rung and the trigger in each writer and reviewer prompt; the reviewer records them in its `### Run` line. Never pass Agent `model`: an escalated writer must not land on the reviewer's model. The measured gain came from re-running failures at higher effort; switching models mid-ladder was never measured (the research report above).
+Stop means the briefs go to the planner and the owner is told. Name the rung and the trigger in each writer and reviewer prompt; the reviewer records them in its `### Run` line. Never pass Agent `model`, with one exception: `model: "fable"` on the reviewer on High only (Review seats). The writer is never on Fable, so the reason for the rule still holds, and an escalated writer must not land on the reviewer's model. The measured gain came from re-running failures at higher effort; switching models mid-ladder was never measured (the research report above).
 
 ### roadmap
 
@@ -172,11 +183,13 @@ Stop means the briefs go to the planner and the owner is told. Name the rung and
 3. The issue body is the current state: update it as the work changes, and keep the history in the comments.
 4. Work outside the issue's scope becomes a new issue labelled `triage` and `discovered`, not part of this change.
 5. A piece of work that cannot continue is labelled `blocked` (waiting on something outside the repo) or `needs-owner` (only the owner can do it).
-6. One issue per session. The first reply says `Session: #<n> — scope: <the ask in one line>`; the session stops when the issue is done.
+6. One issue per session. The first reply says `Session: #<n> — scope: <the ask in one line>`; the session stops when the issue is done; its final report opens with 🏁 (`docs/RULES.md`, Session flow).
 7. The risk tier is at least the highest tier of any `risk_tiers` pattern in `project.config.yml` that the change touches.
 8. Fixtures and sample data are named from `fixtures.theme` when it is set.
 9. Start nothing new while the work in progress is at `wip_cap`.
 10. Never edit `docs/ROADMAP.md`, `docs/RULES.md`, milestones or priorities, and never merge: those belong to the owner.
+11. Every pull request body opens with a `Prod check:` line (`docs/RULES.md`, Prod checks ride the release).
+12. The main session posts the confirmed blueprint as one issue comment headed `## Implementation spec` and briefs the writer with only that comment, the branch and the base.
 
 ### verify-review
 

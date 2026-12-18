@@ -1385,3 +1385,31 @@ regex = '"'CUSTOM-SECRET-[0-9]+'"'
   assert_failure 5
   assert_equal "$(agy_calls)" 0
 }
+
+@test "diff <base> reviews like high but stays single while the both-on-High window is open" {
+  both_on
+  echo change >>src/app.txt
+  CROSS_REVIEW_HIGH_BOTH_UNTIL=$(date +%Y-%m-%d) run seat diff
+  assert_success
+  assert_line --index 0 --regexp '^## Codex review: diff '
+  assert_equal "$(codex_calls)" 1
+  assert_equal "$(agy_calls)" 0
+  CROSS_REVIEW_HIGH_BOTH_UNTIL=$(date +%Y-%m-%d) run seat high
+  assert_line --index 0 --regexp '^## Cross review: high '
+}
+
+@test "diff takes a base like high does, and the guard allows it" {
+  echo change >>src/app.txt
+  run seat diff main
+  assert_success
+  assert_line --index 0 --regexp '^## Codex review: diff '
+  run guard_cmd "scripts/cross-review.sh diff origin/main"
+  assert_success
+}
+
+@test "an unknown mode still exits 2" {
+  run seat differ
+  assert_failure 2
+  run seat nope
+  assert_failure 2
+}

@@ -412,3 +412,36 @@ unmerged-pushed"
   assert_output --partial "scripts/extras.sh on roadmap"
   [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" = 1 ]
 }
+
+@test "cleanup: --apply copies a kept worktree's untracked docs/reviews/*.md to the main checkout, never over an existing file, and keeps the worktree" {
+  mkwt reviewed
+  mkdir -p "$WT/reviewed/docs/reviews" "$TARGET/docs/reviews"
+  echo "new report" >"$WT/reviewed/docs/reviews/x.md"
+  echo "worktree copy" >"$WT/reviewed/docs/reviews/y.md"
+  echo "main copy" >"$TARGET/docs/reviews/y.md"
+  echo "not a report" >"$WT/reviewed/docs/reviews/notes.txt"
+  age "$WT/reviewed"
+  run "$CLEAN" --apply
+  assert_success
+  assert_output --partial "review reports backed up: 1"
+  [[ -d "$WT/reviewed" ]] # the untracked files keep it
+  assert_equal "$(cat "$TARGET/docs/reviews/x.md")" "new report"
+  assert_equal "$(cat "$TARGET/docs/reviews/y.md")" "main copy"
+  [[ ! -e "$TARGET/docs/reviews/notes.txt" ]]
+}
+
+@test "cleanup: a dry run prints the copy and changes nothing" {
+  mkwt reviewed
+  mkdir -p "$WT/reviewed/docs/reviews"
+  echo "new report" >"$WT/reviewed/docs/reviews/x.md"
+  age "$WT/reviewed"
+  run "$CLEAN"
+  assert_success
+  assert_output --partial "would: cp -n"
+  [[ ! -e "$TARGET/docs/reviews/x.md" ]]
+}
+
+@test "cleanup: cleanup.sh never passes --force or -f to git worktree remove" {
+  run grep -nE 'worktree remove[^|;&]*( --force| -f)' "$BATS_TEST_DIRNAME/../template/.claude/optional/roadmap/cleanup.sh"
+  assert_failure 1
+}

@@ -267,7 +267,7 @@ An extra, off until you want it; see [Core and extras](#core-and-extras). It pla
 
 ```bash
 scripts/extras.sh on roadmap
-scripts/roadmap/roadmap.sh init            # project.config.yml, docs/ROADMAP.md, docs/RULES.md
+scripts/roadmap/roadmap.sh init            # project.config.yml, docs/ROADMAP.md, docs/RULES.md, .github/pull_request_template.md
 scripts/roadmap/roadmap.sh check --offline # after you fill in project.config.yml
 scripts/roadmap/roadmap.sh bootstrap       # a dry run: what it would create
 scripts/roadmap/roadmap.sh bootstrap --apply
@@ -352,8 +352,8 @@ template/                      # Everything here is installed, at the same paths
 │       ├── verify-review.sh   # verify-review: checks a saved review's quotes and coverage -> scripts/
 │       ├── review-stats.sh    # metrics: review-log counts for doctor -> scripts/
 │       └── roadmap/           # roadmap: a directory, -> scripts/roadmap/ (roadmap.sh, roadmap.py, merge-when-green.sh,
-│                              #   cleanup.sh, extract-prompt.md, README.md, templates/ seeds)
-├── scripts/                   # check.sh, extras.sh, doctor.sh, lint-hook.sh, capture-review.sh, cross-review.sh
+│                              #   cleanup.sh, release-prod-checks.sh, extract-prompt.md, README.md, templates/ seeds)
+├── scripts/                   # check.sh, extras.sh, doctor.sh, lint-hook.sh, capture-review.sh, cross-review.sh, session-drift-hook.sh
 └── .github/                   # CI runs check.sh all (actions pinned by SHA, gitleaks checksum-verified); dependabot
 ```
 
