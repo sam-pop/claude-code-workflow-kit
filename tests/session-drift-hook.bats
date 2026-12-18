@@ -135,8 +135,8 @@ on_branch() {
   roadmap_target
   use_stub gh
   : >"$BATS_TEST_TMPDIR/transcript.jsonl"
-  python3 -I -c 'import os, sys; os.stat(sys.argv[1]).st_birthtime' "$BATS_TEST_TMPDIR/transcript.jsonl" 2>/dev/null ||
-    skip "this platform has no file birth time"
+  python3 -I -c 'import os, sys; os.stat(sys.argv[1]).st_birthtime' "$BATS_TEST_TMPDIR/transcript.jsonl" 2>/dev/null \
+    || skip "this platform has no file birth time"
   sleep 1
   SESSION_MAX_HOURS=0 hook "{\"transcript_path\":\"$BATS_TEST_TMPDIR/transcript.jsonl\"}"
   assert_success
@@ -165,6 +165,6 @@ on_branch() {
   ln -s "$BATS_TEST_TMPDIR/victim" "$TMPDIR/kit-issue-state-$key-12"
   hook
   assert_success
-  assert_output "" # the planted CLOSED was not trusted
+  assert_output ""                                        # the planted CLOSED was not trusted
   assert_equal "$(cat "$BATS_TEST_TMPDIR/victim")" CLOSED # and nothing was written through the link
 }

@@ -66,7 +66,7 @@ if m:
         except OSError:
             pass
     if state == "CLOSED":
-        out.append(f"🏁 #{n} (this branch’s issue) is CLOSED on GitHub. If its scope is done, "
+        out.append(f"🏁 #{n} (the issue in this branch name) is CLOSED on GitHub. If its scope is done, "
                    "lead your reply with the 🏁 line and suggest \"wrap up\"; new work starts in a "
                    "new session (docs/RULES.md, Session flow).")
 
