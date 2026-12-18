@@ -339,6 +339,7 @@ Only `template/` is installed: `scripts/install.sh` copies its files into your r
 ```text
 template/                      # Everything here is installed, at the same paths; nothing else is
 ├── CLAUDE.md                  # Index template: stack, commands, layout, rules, workflow
+├── AGENTS.md                  # Pointer for Codex, Antigravity and other agents: read CLAUDE.md and conventions; review-seat rules
 ├── TAILOR.md                  # Instructions for the session that adapts the kit (deleted after)
 ├── HOW-TO-USE.md              # Operator guide: daily commands, extras, upkeep, ownership
 ├── docs/                      # conventions, decisions, open, rollout; reviews/ holds saved reports

@@ -37,7 +37,7 @@ Optional companion skills: install per [that repo's README](https://github.com/m
 
    It explores the repo, asks one round of questions with recommended answers, fills placeholders, wires `check.sh` to the real commands, deletes what doesn't apply, runs `scripts/check.sh all` and pastes the output. Until `check.sh` is configured, every check fails on purpose, so nobody can report a pass that never ran.
 
-3. **Review and commit.** Read `CLAUDE.md`, `docs/conventions.md` and the agent files as a stranger would. Commit. The report's **Follow-ups** list the lint rules still to write; schedule them like any other task.
+3. **Review and commit.** Read `CLAUDE.md`, `AGENTS.md` (the short pointer Codex and Antigravity read), `docs/conventions.md` and the agent files as a stranger would. Commit. The report's **Follow-ups** list the lint rules still to write; schedule them like any other task.
 
 ## Extras
 

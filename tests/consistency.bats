@@ -371,3 +371,12 @@ assert r in p.get("deny", []), "not denied"
 assert r not in p.get("ask", []) and r not in p.get("allow", []), "also asked or allowed"'
   assert_success
 }
+
+@test "AGENTS.md points to the canonical rule files and states the review-seat rules (#1)" {
+  f=template/AGENTS.md
+  [[ $(wc -l <"$f") -le 40 ]]
+  for p in CLAUDE.md docs/conventions.md docs/open.md scripts/check.sh docs/reviews/; do grep -qF "$p" "$f"; done
+  grep -q 'VERDICT: MERGE' "$f"
+  grep -q 'CROSS_REVIEW_CODEX_BIN' "$f"
+  grep -qi 'report only' "$f"
+}
