@@ -445,3 +445,17 @@ unmerged-pushed"
   run grep -nE 'worktree remove[^|;&]*( --force| -f)' "$BATS_TEST_DIRNAME/../template/.claude/optional/roadmap/cleanup.sh"
   assert_failure 1
 }
+
+@test "cleanup: a report that could not be copied is not counted as backed up, and the run fails" {
+  [[ "$(id -u)" != 0 ]] || skip "root can write to a read-only directory"
+  mkwt reviewed
+  mkdir -p "$WT/reviewed/docs/reviews" "$TARGET/docs/reviews"
+  echo "report" >"$WT/reviewed/docs/reviews/x.md"
+  age "$WT/reviewed"
+  chmod 555 "$TARGET/docs/reviews"
+  run "$CLEAN" --apply
+  chmod 755 "$TARGET/docs/reviews"
+  assert_failure 1
+  assert_output --partial "review reports backed up: 0"
+  [[ -d "$WT/reviewed" ]]
+}

@@ -124,7 +124,7 @@ for n in prs:
     body = pr.get("body") or ""
     first = next((l for l in re.split(r"\r\n|\r|\n", body) if l.strip()), "")
     count = body.count("Prod check:")
-    entry = first[len("Prod check:"):].strip()
+    entry = clean(first[len("Prod check:"):]).strip()
     reason = re.fullmatch(r"(?i)none — (.+)", entry)
     if count == 0:
         print("   MISSING Prod check line")
@@ -136,14 +136,14 @@ for n in prs:
         print("   INVALID `Prod check:` must be the first line of the PR body")
         bad = 1
     elif re.search(r"<[^<>]*>", entry):
-        print(f"   INVALID Prod check: {clean(entry)}; replace the <...> placeholder with steps or `none — <why>`")
+        print(f"   INVALID Prod check: {entry}; replace the <...> placeholder with steps or `none — <why>`")
         bad = 1
     elif not entry or (re.match(r"(?i)none\b", entry)
                        and not (reason and any(c.isalpha() or c.isdigit() for c in reason.group(1)))):
-        print(f"   INVALID Prod check: {clean(entry) or '(empty)'}; give steps or `none — <why>`")
+        print(f"   INVALID Prod check: {entry or '(empty)'}; give steps or `none — <why>`")
         bad = 1
     else:
-        print(f"   Prod check: {clean(entry)}")
+        print(f"   Prod check: {entry}")
 
 sys.exit(bad)
 PY

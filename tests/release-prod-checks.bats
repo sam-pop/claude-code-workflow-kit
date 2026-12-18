@@ -145,6 +145,21 @@ INVALID|Prod check: check <the page>
 CASES
 }
 
+@test "release-prod-checks: an entry that is only invisible characters is INVALID, even before none" {
+  c1=$(commit one)
+  for body in $'Prod check: \xe2\x80\x8b' $'Prod check: \xe2\x80\x8bnone' $'Prod check: \xe2\x80\x8bnone — '; do
+    python3 -I -c '
+import json, sys
+path, sha, body = sys.argv[1:4]
+s = json.load(open(path))
+s["pulls"] = {"acme/widgets": [{"number": 7, "title": "t", "body": body}]}
+s["commit_pulls"] = {sha: [{"number": 7, "merged_at": "x", "base": {"ref": "main"}}]}
+json.dump(s, open(path, "w"))' "$STUB_GH_STATE" "$c1" "$body"
+    run "$RPC" "$BASE_SHA"
+    [[ "$status" -eq 1 && "$output" == *INVALID* ]] || fail "$body: exit $status: $output"
+  done
+}
+
 @test "release-prod-checks: a blank line or two before the line is fine; the line only counts when first" {
   c1=$(commit one)
   pr 7 "Leading blanks" $'\n\nProd check: look at the dashboard' "$c1"
@@ -171,8 +186,12 @@ json.dump(s, open(path, "w"))' "$STUB_GH_STATE" "$c1"
 @test "release-prod-checks: a base that is not on HEAD's first-parent chain is BAD RANGE, exit 1" {
   commit one >/dev/null
   git checkout -q -b side "$BASE_SHA"
-  other=$(commit side)
+  echo side >g.txt
+  git add g.txt
+  git commit -qm side
+  other=$(git rev-parse HEAD)
   git checkout -q main
+  git merge -q --no-ff side -m "merge side" # reachable from HEAD, but not on its first-parent chain
   run "$RPC" "$other"
   assert_failure 1
   assert_output --partial "BAD RANGE"

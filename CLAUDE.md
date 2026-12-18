@@ -52,14 +52,14 @@ Full rules: `docs/conventions.md`. The short version:
 
 Run agents in the foreground, one at a time, and wait for each report before starting the next.
 
-1. **Small fix** (1–2 files, obvious, reversible): make the change in the main session, run `scripts/check.sh all`, then the **reviewer** agent.
-2. **Larger change** (3+ files, a migration, or the owner asks): the **planner** agent; it states the risk tier (`template/docs/rollout.md`, Risk tiers), and you confirm the tier with the owner. Put its Questions to the owner in one round, each with its recommended answer, and wait. Then the **writer** agent with the confirmed blueprint, then the **reviewer** agent.
+1. **Small fix** (1–2 files, obvious, reversible): make the change in the main session, run `scripts/check.sh all`, then the review seat for its tier (step 4).
+2. **Larger change** (3+ files, a migration, or the owner asks): the **planner** agent; it states the risk tier (`template/docs/rollout.md`, Risk tiers), and you confirm the tier with the owner. Put its Questions to the owner in one round, each with its recommended answer, and wait. Then the **writer** agent with the confirmed blueprint, then the review seat for its tier (step 4).
 3. **Before a release**, and quarterly: the **security-auditor** agent. Critical and High findings block the release; an unreproduced one blocks until the owner rules on it on the saved report; note the served model (from `/tasks`) on the saved report.
 4. Report the reviewer's findings and what was done with each before committing. Pushing and merging are the owner's. Route reviews by risk tier (`template/docs/rollout.md`, Review seats).
 
 Agents brief each other through the delegation prompt: name the change, the files, the blueprint if any and the base branch.
 
-Extras that are on (`scripts/extras.sh status`) add rules: follow each one's section in `template/docs/rollout.md`, Extras. With **profiles** on, its risk tiers and writer ladder authorise passing the Agent tool's `effort` parameter, never `model`, and the rung and risk tier go in each writer and reviewer prompt. With **codex** or **antigravity** on, the cross-reviewer's plan review runs on the planner's blueprint before the owner's question round. With **roadmap** on, every piece of work starts from a GitHub issue; read `template/docs/rollout.md`, Extras, roadmap, once per session. This repo has profiles, verify-review, metrics, codex and antigravity on and roadmap off; High diffs run both providers through 2026-12-20.
+Extras that are on (`scripts/extras.sh status`) add rules: follow each one's section in `template/docs/rollout.md`, Extras. With **profiles** on, its risk tiers and writer ladder authorise passing the Agent tool's `effort` parameter, never `model` (one exception: `template/docs/rollout.md`, Review seats), and the rung and risk tier go in each writer and reviewer prompt. With **codex** or **antigravity** on, the cross-reviewer's plan review runs on the planner's blueprint before the owner's question round. With **roadmap** on, every piece of work starts from a GitHub issue; read `template/docs/rollout.md`, Extras, roadmap, once per session. This repo has profiles, verify-review, metrics, codex and antigravity on and roadmap off; High diffs run both providers through 2026-12-20.
 
 ## Recording
 

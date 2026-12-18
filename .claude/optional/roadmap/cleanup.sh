@@ -148,7 +148,10 @@ EOF_PATTERNS
 backup_reviews() {
   local admin=$1 dir=$2 f dest
   if [ -L "$ROOT/docs" ] || [ -L "$ROOT/docs/reviews" ]; then return 0; fi
-  wt_git "$admin" "$dir" ls-files --others --exclude-standard -z -- docs/reviews >"$tmp/reviews" 2>/dev/null || return 0
+  wt_git "$admin" "$dir" ls-files --others --exclude-standard -z -- docs/reviews >"$tmp/reviews" 2>/dev/null || {
+    fail "git ls-files failed in $dir; its review reports were not checked"
+    return 0
+  }
   while IFS= read -r -d '' f; do
     case "$f" in
       docs/reviews/*/*) continue ;;
@@ -166,7 +169,7 @@ backup_reviews() {
       continue
     }
     act cp -n "$dir/$f" "$dest"
-    backed=$((backed + 1))
+    if [ "$APPLY" != 1 ] || [ -f "$dest" ]; then backed=$((backed + 1)); fi
   done <"$tmp/reviews"
 }
 

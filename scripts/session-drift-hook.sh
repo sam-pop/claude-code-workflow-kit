@@ -21,12 +21,13 @@ def secs(name, default):
     return min(max(float(os.environ.get(name, default)), 0.1), 5)
 
 
+start = time.time()
 try:
     hook = json.load(sys.stdin)
+    if not isinstance(hook, dict):
+        raise ValueError
 except Exception:
-    hook = {}
-if not isinstance(hook, dict):
-    hook = {}
+    sys.exit(0)  # not the hook JSON: say nothing
 out = []
 
 try:
@@ -52,7 +53,7 @@ if m:
         try:
             r = subprocess.run(["gh", "issue", "view", n, "--json", "state", "-q", ".state"],
                                capture_output=True, text=True,
-                               timeout=secs("SESSION_DRIFT_GH_TIMEOUT_S", "4"))
+                               timeout=max(0.1, min(secs("SESSION_DRIFT_GH_TIMEOUT_S", "4"), 8.5 - (time.time() - start))))
             if r.returncode == 0 and r.stdout.strip():
                 state = r.stdout.strip()
         except Exception:

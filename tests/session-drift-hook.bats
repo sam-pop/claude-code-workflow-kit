@@ -146,9 +146,11 @@ on_branch() {
   assert_output ""
 }
 
-@test "drift hook: stdin that is not JSON exits 0 and prints nothing" {
+@test "drift hook: stdin that is not JSON exits 0 and prints nothing, even on a closed issue's branch" {
   roadmap_target
   use_stub gh
+  issue 12 closed
+  on_branch feat/12-x
   hook "this is not json"
   assert_success
   assert_output ""

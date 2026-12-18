@@ -88,7 +88,7 @@ gh auth refresh -s project                            # the board needs the proj
 | A larger change | "Run the planner on X." Answer its questions (reply "yes" to accept all recommendations). "Now the writer, then the reviewer, and show me the findings." |
 | To understand code first | "Explore how X works." (built-in Explore agent) |
 | A Review-only PR | In the review workspace: "Review PR #42 in <repo>." |
-| A High-risk change (auth, money, personal data, secrets, migrations, `.claude/` `scripts/` CI) | "Run the planner, the writer, then the reviewer at the High tier (see `docs/rollout.md`, Risk tiers)." If the codex or antigravity extra is on, add: "then the cross-reviewer." |
+| A High-risk change (auth, money, personal data, secrets, migrations, `.claude/` `scripts/` CI) | "Run the planner, the writer, then the reviewer at the High tier (see `docs/rollout.md`, Risk tiers)." If the codex or antigravity extra is on, add: "then the cross-reviewer; on Low or Medium it replaces the reviewer (`docs/rollout.md`, Review seats)." |
 | A release (Shared, Review-only) | "Run the cross-reviewer in release mode (if a provider is on), then the security auditor, and write the report to docs/security.md." After the audit, fill in the `served:` model from `/tasks`. |
 | To start a board for a new repo | "Run scripts/roadmap/roadmap.sh bootstrap, show me the output, then apply it when I say go." (roadmap extra) |
 | To move an old TODO file into issues | "Run roadmap.sh adopt extract on docs/TODO.md and show me the plan." Review `import.json`, then "import it with --apply, then freeze the file." (roadmap extra) |
