@@ -64,8 +64,8 @@ def gh_json(*args):
 
 
 def clean(text):
-    """The text as printed: control characters (an escape sequence, a stray line break) become spaces."""
-    return re.sub(r"[\x00-\x1f\x7f]", " ", str(text))
+    """The text as printed: control and other non-printable characters (an escape sequence, a line break, U+2028) become spaces."""
+    return "".join(c if c.isprintable() else " " for c in str(text))
 
 
 def commit(ref):
@@ -105,7 +105,7 @@ for c in commits:
             if p.get("merged_at") and (p.get("base") or {}).get("ref") == branch]
     if not nums:
         subject = run("git", "show", "-s", "--format=%s", c).stdout.strip()
-        print(f"UNMAPPED {c[:8]} {subject}")
+        print(f"UNMAPPED {c[:8]} {clean(subject)}")
         bad = 1
     for n in nums:
         if n not in prs:

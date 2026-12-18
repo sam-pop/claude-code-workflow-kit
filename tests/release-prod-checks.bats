@@ -152,6 +152,22 @@ CASES
   assert_success
 }
 
+@test "release-prod-checks: control characters in a title or entry are printed as spaces, never raw" {
+  c1=$(commit one)
+  python3 -I -c '
+import json, sys
+path, sha = sys.argv[1:3]
+s = json.load(open(path))
+s["pulls"] = {"acme/widgets": [{"number": 7, "title": "T\x1b[31mred\u2028x\x9b", "body": "Prod check: look\x1b[2Jat it"}]}
+s["commit_pulls"] = {sha: [{"number": 7, "merged_at": "x", "base": {"ref": "main"}}]}
+json.dump(s, open(path, "w"))' "$STUB_GH_STATE" "$c1"
+  run "$RPC" "$BASE_SHA"
+  assert_success
+  assert_line "#7 T [31mred x "
+  assert_line "   Prod check: look [2Jat it"
+  [[ "$output" != *$'\x1b'* ]]
+}
+
 @test "release-prod-checks: a base that is not on HEAD's first-parent chain is BAD RANGE, exit 1" {
   commit one >/dev/null
   git checkout -q -b side "$BASE_SHA"
