@@ -63,6 +63,11 @@ def gh_json(*args):
         return None
 
 
+def clean(text):
+    """The text as printed: control characters (an escape sequence, a stray line break) become spaces."""
+    return re.sub(r"[\x00-\x1f\x7f]", " ", str(text))
+
+
 def commit(ref):
     r = run("git", "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
     return r.stdout.strip() if r.returncode == 0 else ""
@@ -112,7 +117,7 @@ for n in prs:
         print(f"FAIL     #{n} gh pr view")
         bad = 1
         continue
-    print(f"#{n} {pr.get('title', '')}")
+    print(f"#{n} {clean(pr.get('title', ''))}")
     # No Markdown parsing. The entry is the body's first non-blank physical line (CR/LF breaks
     # only), and the text `Prod check:` occurs nowhere else, so neither an example nor a
     # forgotten entry can pass for the author's check.
@@ -131,14 +136,14 @@ for n in prs:
         print("   INVALID `Prod check:` must be the first line of the PR body")
         bad = 1
     elif re.search(r"<[^<>]*>", entry):
-        print(f"   INVALID Prod check: {entry}; replace the <...> placeholder with steps or `none — <why>`")
+        print(f"   INVALID Prod check: {clean(entry)}; replace the <...> placeholder with steps or `none — <why>`")
         bad = 1
     elif not entry or (re.match(r"(?i)none\b", entry)
                        and not (reason and any(c.isalpha() or c.isdigit() for c in reason.group(1)))):
-        print(f"   INVALID Prod check: {entry or '(empty)'}; give steps or `none — <why>`")
+        print(f"   INVALID Prod check: {clean(entry) or '(empty)'}; give steps or `none — <why>`")
         bad = 1
     else:
-        print(f"   Prod check: {entry}")
+        print(f"   Prod check: {clean(entry)}")
 
 sys.exit(bad)
 PY

@@ -154,3 +154,17 @@ on_branch() {
   assert_output ""
   assert_equal "$stderr" ""
 }
+
+@test "drift hook: a symlink planted at the cache path is neither read nor written through" {
+  roadmap_target
+  use_stub gh
+  issue 12 open
+  on_branch feat/12-x
+  key=$(python3 -I -c 'import hashlib, os, sys; print(hashlib.sha256(os.path.realpath(sys.argv[1]).encode()).hexdigest()[:12])' "$PWD")
+  echo CLOSED >"$BATS_TEST_TMPDIR/victim"
+  ln -s "$BATS_TEST_TMPDIR/victim" "$TMPDIR/kit-issue-state-$key-12"
+  hook
+  assert_success
+  assert_output "" # the planted CLOSED was not trusted
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/victim")" CLOSED # and nothing was written through the link
+}

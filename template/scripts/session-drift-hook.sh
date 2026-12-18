@@ -14,7 +14,7 @@ cd "${CLAUDE_PROJECT_DIR:-$(dirname "$0")/..}" 2>/dev/null || exit 0
 [ -d scripts/roadmap ] || exit 0
 command -v python3 >/dev/null || exit 0
 python3 -I -c '
-import hashlib, json, os, re, subprocess, sys, tempfile, time
+import hashlib, json, os, re, stat, subprocess, sys, tempfile, time
 
 
 def secs(name, default):
@@ -42,7 +42,8 @@ if m:
     cache = os.path.join(tempfile.gettempdir(), f"kit-issue-state-{key}-{n}")
     state = ""
     try:
-        if time.time() - os.path.getmtime(cache) < 600:
+        st = os.lstat(cache)  # trust a regular file of ours only: no link, no other owner
+        if stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid() and time.time() - st.st_mtime < 600:
             state = open(cache).read().strip()
     except OSError:
         pass
@@ -57,8 +58,11 @@ if m:
         except Exception:
             pass
         try:
-            with open(cache, "w") as f:
+            tmp = f"{cache}.{os.getpid()}"
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "w") as f:
                 f.write(state)
+            os.replace(tmp, cache)
         except OSError:
             pass
     if state == "CLOSED":
