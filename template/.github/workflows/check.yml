@@ -33,7 +33,7 @@ jobs:
         if: hashFiles('TAILOR.md') != ''
         run: echo "::notice::TAILOR.md is present, so this is the untailored kit. Checks run once TAILOR.md has been followed and deleted."
       # kit: the stack's runtime and install, e.g.
-      #   - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      #   - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       #     if: hashFiles('TAILOR.md') == ''
       #     with: { node-version-file: .nvmrc, cache: npm }
       #   - run: npm ci
