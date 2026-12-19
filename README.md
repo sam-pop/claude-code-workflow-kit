@@ -495,7 +495,7 @@ The full list, the cross-review scan's guarantees and blind spots, the policy fo
 <details>
 <summary><strong>Does this work with models other than Claude?</strong></summary>
 
-The agent files and hooks use Claude Code's formats, but a second opinion from another model family is built in: `scripts/extras.sh on codex` or `on antigravity` turns on an optional Codex or Antigravity reviewer. An `AGENTS.md` for other tools is under consideration. The process (decisions vs open items, mechanical vs judgment rules, `check.sh` as the single entry point) is tool-agnostic and ports easily.
+The agent files and hooks use Claude Code's formats, but a second opinion from another model family is built in: `scripts/extras.sh on codex` or `on antigravity` turns on an optional Codex or Antigravity reviewer. The kit installs a short `AGENTS.md` that points other agents to `CLAUDE.md` and `docs/conventions.md` and states the review-seat rules. The process (decisions vs open items, mechanical vs judgment rules, `check.sh` as the single entry point) is tool-agnostic and ports easily.
 </details>
 
 <details>
