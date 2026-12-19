@@ -371,3 +371,17 @@ assert r in p.get("deny", []), "not denied"
 assert r not in p.get("ask", []) and r not in p.get("allow", []), "also asked or allowed"'
   assert_success
 }
+
+@test "AGENTS.md points to the canonical rule files and states the review-seat rules (#1)" {
+  f=template/AGENTS.md
+  [[ $(wc -l <"$f") -le 40 ]]
+  for p in CLAUDE.md docs/conventions.md docs/open.md scripts/check.sh docs/reviews/; do grep -qF "$p" "$f"; done
+  for v in MERGE 'NEEDS FIXES' BLOCK; do grep -qF "VERDICT: $v" "$f"; done
+  grep -qF 'Checks: not run (second opinion)' "$f"
+  grep -qF 'docs/rollout.md' "$f"
+  [[ -f template/docs/rollout.md ]]
+  # the root copy names a rollout.md that exists in this checkout
+  grep -qF 'template/docs/rollout.md' AGENTS.md
+  grep -q 'CROSS_REVIEW_CODEX_BIN' "$f"
+  grep -qi 'report only' "$f"
+}

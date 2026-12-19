@@ -27,6 +27,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). `scripts/insta
 - `settings.json` denies an agent running `scripts/roadmap/merge-when-green.sh` (every call, the dry run included) or `scripts/roadmap/cleanup.sh --apply`, with a leading `bash` or `./`, and the merge also through `python3 [-I] scripts/roadmap/roadmap.py merge-when-green`. Deny rules prevent accidents, not attacks: other spellings are not covered.
 - Environment variables `ROADMAP_GH_TIMEOUT` (seconds for one `gh` call, default 60) and `ROADMAP_WAIT_SCALE` (a multiplier for every retry wait, default 1) are documented in the module's scripts.
 
+- `AGENTS.md` (closes #1): a short file for Codex, Antigravity and other agents. It points to `CLAUDE.md`, `docs/conventions.md` and `docs/open.md` instead of copying them, and states the review seat's rules (report only, the `VERDICT:` line, where reports go) and that `codex` or `agy` may need a full path.
+
 ### Changed
 
 - The codex extra is now the adapter `scripts/cross-review-codex.sh`, and `scripts/extras.sh on|off codex` moves it. A repo that had the codex relay on keeps codex on through the upgrade.
@@ -38,6 +40,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). `scripts/insta
 
 ### Upgrade notes
 
+- New `AGENTS.md`. A repo that already has one gets `AGENTS.md.kit` to merge by hand; add the three "Read first" pointers and the review-seat section.
 - `scripts/codex-review.sh` and the `codex-reviewer` agent are replaced by `scripts/cross-review.sh` and the `cross-reviewer` agent, which is installed in `.claude/agents/` in every repo and exits 3 while no provider extra is on, or none is in `CROSS_REVIEW_ORDER`. The upgrade lists `scripts/codex-review.sh` and `codex-reviewer.md` as retired and leaves them; delete both after the merge (`scripts/extras.sh status` warns while either is there). Until you do, a session can still pick the old relay, which runs the old script. `scripts/extras.sh off codex` refuses while `.claude/agents/codex-reviewer.md` is there, because moving the adapter would not stop the old relay.
 - The codex extra keeps its state: a repo with `.claude/agents/codex-reviewer.md` gets `scripts/cross-review-codex.sh` (codex on); otherwise the adapter arrives in `.claude/optional/` (off). `scripts/extras.sh on|off codex` now moves that adapter.
 - If you changed `codex-review.sh` or `codex-reviewer.md`, carry the change over by hand: prompt, scan and trust are in `scripts/cross-review.sh`; the Codex model, effort and flags in `scripts/cross-review-codex.sh`; the relay's model and effort in `.claude/agents/cross-reviewer.md`.
