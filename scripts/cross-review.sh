@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Second-opinion review by another model family (the cross-review seat), for the cross-reviewer agent.
-# Usage: scripts/cross-review.sh <high [base] | release [from-ref] | plan <file> | guard | find-cli <codex|agy>>
+# Usage: scripts/cross-review.sh <high [base] | diff [base] | release [from-ref] | plan <file> | guard | find-cli <codex|agy>>
 #   high [base]       the working tree against the merge-base with <base> (default: the base branch)
+#   diff [base]       the same as high, but never both-on-High: CROSS_REVIEW_HIGH_BOTH_UNTIL is ignored (Low and Medium)
 #   release [from]    from <from-ref> (default: the newest tag on the base branch) to HEAD
 #   plan <file>       a planner's blueprint saved at <file> (a relative *.md path inside the repo, not
 #                     git-ignored): only its text is sent, with a short plan-review brief
 #   guard             PreToolUse hook of the cross-reviewer agent: reads the hook JSON on stdin and
-#                     allows only `scripts/cross-review.sh high|release [ref]` and `plan <file>`
+#                     allows only `scripts/cross-review.sh high|diff|release [ref]` and `plan <file>`
 #   find-cli <name>   prints where the seat finds the codex or agy CLI (see CROSS_REVIEW_CODEX_BIN below), or
 #                     nothing; scripts/extras.sh uses it for its "CLI not installed" warnings
 # Exit codes: 0 at least one provider reported (or there was nothing to review), 1 a local step failed
@@ -68,7 +69,7 @@
 #
 # Output (stdout; the relay passes it on as is): a header line `## <Provider> review: <range> — <model>/<effort>
 # — commit <sha>` (a plan: `## <Provider> plan review: <file> — <model>/<effort>`), a `seat:` line, the
-# response and, for high and release, a last line `VERDICT: MERGE|NEEDS FIXES|BLOCK` (a response without one
+# response and, for high, diff and release, a last line `VERDICT: MERGE|NEEDS FIXES|BLOCK` (a response without one
 # is set to NEEDS FIXES, with a note). Both mode prints one `## Cross review:` report with a block per
 # provider and a seat verdict. Exit 6 prints the `## Cross review owed:` record instead.
 SECONDS=0
@@ -125,7 +126,7 @@ guard() {
   python3 -I -c '
 import json, re, sys
 pre = r"^(bash )?(\./|\"?\$\{?CLAUDE_PROJECT_DIR\}?\"?/)?scripts/cross-review\.sh\"? "
-ok = pre + r"(high|release)( [A-Za-z0-9._/~^@][A-Za-z0-9._/~^@-]*)?$"
+ok = pre + r"(high|diff|release)( [A-Za-z0-9._/~^@][A-Za-z0-9._/~^@-]*)?$"
 plan = pre + r"plan (?P<file>[A-Za-z0-9_][A-Za-z0-9._/-]*\.md)$"
 sensitive = r"(^|/)\.env(\.[^/]+)?$|\.pem$|\.p12$|(^|/)id_(rsa|ed25519)$"
 try:
@@ -139,7 +140,7 @@ if m and ".." not in m.group("file").split("/") and "//" not in m.group("file") 
 if not re.fullmatch(ok, cmd):
     sys.exit(2)
 ' || {
-    echo "cross-reviewer may only run scripts/cross-review.sh high|release [ref] or plan <file>" >&2
+    echo "cross-reviewer may only run scripts/cross-review.sh high|diff|release [ref] or plan <file>" >&2
     exit 2
   }
   exit 0 # the range and the tooling are checked by the script itself when it runs
@@ -231,7 +232,7 @@ build_review() {
     echo "cross-review: bad ref: $arg" >&2
     exit 2
   fi
-  if [[ "$MODE" == high ]]; then
+  if [[ "$MODE" == high || "$MODE" == diff ]]; then
     base="${arg:-$BASE_BRANCH}"
     bref="$base"
     # A branch's remote-tracking copy first (a local branch is easy to move); any other expression
@@ -495,9 +496,9 @@ PY
 
 case "$MODE" in
   guard) guard ;;
-  high | release | plan | find-cli) ;;
+  high | diff | release | plan | find-cli) ;;
   *)
-    sed -n '2,11p' "$0" >&2
+    sed -n '2,12p' "$0" >&2
     exit 2
     ;;
 esac
@@ -886,7 +887,7 @@ if ((${#done_list[@]} == 0)); then
   exit 6
 fi
 
-# finalize <provider>: the response with its verdict line (high and release only). A verdict that is there but
+# finalize <provider>: the response with its verdict line (high, diff and release only). A verdict that is there but
 # dressed (bold, backticks) gets the exact line appended; none at all becomes NEEDS FIXES, with a note.
 finalize() {
   local d="$tmp/out/$1" last bare

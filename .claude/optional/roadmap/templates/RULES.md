@@ -49,13 +49,20 @@ Triage → Next → In progress → In review → Done, with Blocked and Parked 
 - One pull request merges at a time, rebased on the current base branch, with the project's checks and CI green on the latest commit. "Mergeable" only means no conflicts; never merge while CI is queued or running.
 - The owner decides what merges and when; agents do not merge.
 
+## Prod checks ride the release
+
+- The first line of every pull request body is `Prod check: <steps>` or `Prod check: none — <why>`, and the text appears nowhere else in the body. Steps are read-only or use a QA account. No line, no merge.
+- Before a release deploys, `scripts/roadmap/release-prod-checks.sh <last fully verified release>` collects the checks; exit 1 stops the release. Run each check after the release's own verify step and before releasing the deploy lock, and report one line per check.
+- The base is the last release whose checks all passed, so a failed release carries its checks forward. A change shipped dark moves its check to the issue that switches it on.
+
 ## Session flow
 
 One session works one issue, from start to Done, then stops; the next issue starts in a new session.
 
 1. **Start.** The first reply says `Session: #<n> — scope: <the issue's ask in one line>`. Work outside that scope becomes a `triage,discovered` issue, or a new session if the owner wants it now.
-2. **Paperwork rides the pull request.** Review reports and any `docs/decisions.md` entry are committed on the pull request's branch before merge, so the merge leaves nothing behind.
-3. **Finish.** At Done the report opens with `#<n> done — good place to stop.`, then three lines: proof (merge commit, checks, manual checks run), follow-ups filed as issues, and the next board item. In the same turn, update and close the issue. Then stop. A finished phase of a multi-pull-request issue says `#<n> phase N done (PR #<m>); next: ...` instead.
+2. **Paperwork rides the pull request.** Review reports and any `docs/decisions.md` entry are committed on the pull request's branch before merge, so the merge leaves nothing behind. A commit that adds only paperwork needs green checks, not another review.
+3. **Finish.** At Done the report opens with `🏁 #<n> done — good place to stop.`, then three lines: proof (merge commit, checks, prod checks run), follow-ups filed as issues, and the next board item. In the same turn, update and close the issue. Then stop. A finished phase says `⏸ #<n> phase N done (PR #<m>); next: …` instead.
+4. **Closes or Refs.** `Closes #<n>` only when the merge finishes the issue; `Refs #<n>` for a release, a flag switch-on, a production operation or a phase.
 
 ## Shared resources (one owner at a time)
 

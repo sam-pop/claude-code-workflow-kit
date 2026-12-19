@@ -267,7 +267,7 @@ An extra, off until you want it; see [Core and extras](#core-and-extras). It pla
 
 ```bash
 scripts/extras.sh on roadmap
-scripts/roadmap/roadmap.sh init            # project.config.yml, docs/ROADMAP.md, docs/RULES.md
+scripts/roadmap/roadmap.sh init            # project.config.yml, docs/ROADMAP.md, docs/RULES.md, .github/pull_request_template.md
 scripts/roadmap/roadmap.sh check --offline # after you fill in project.config.yml
 scripts/roadmap/roadmap.sh bootstrap       # a dry run: what it would create
 scripts/roadmap/roadmap.sh bootstrap --apply
@@ -306,7 +306,7 @@ The tailoring session asks which tier fits. Pick by blast radius, not by repo si
 
 Off by default; two extras behind one seat. The `cross-reviewer` agent is installed in every repo and relays `scripts/cross-review.sh`, which exits 3 until a provider is on. `scripts/extras.sh on codex` and `on antigravity` move a provider's adapter (`scripts/cross-review-codex.sh`, `scripts/cross-review-antigravity.sh`) from `.claude/optional/` into `scripts/` (`off` moves it back). By default Codex answers and Antigravity covers it when Codex is out of quota or hung; `CROSS_REVIEW_MODE=both` runs both, and `CROSS_REVIEW_HIGH_BOTH_UNTIL=<date>` runs both on High diffs for a trial period. When nobody can review, the run exits 6 and saves a `cross review owed` record, never a silent skip.
 
-- **When it runs.** On the planner's blueprint before your question round (`scripts/cross-review.sh plan <file>`; only the plan text is sent), after the reviewer on High-risk diffs, and once before a release. It is a **second opinion to triage, never a gate**: where it agrees with the Claude reviewer, confidence goes up; what only it raised gets your attention.
+- **When it runs.** On the planner's blueprint before your question round (`scripts/cross-review.sh plan <file>`; only the plan text is sent), on High-risk diffs before the reviewer agent, as the one review on Low and Medium (`docs/rollout.md`, Review seats), and once before a release. Apart from that Low and Medium seat it is a **second opinion to triage, never a gate**: where it agrees with the Claude reviewer, confidence goes up; what only it raised gets your attention.
 - **How.** The agent only relays `scripts/cross-review.sh`. Codex runs `gpt-6.1-sol` at effort `high`, and a ChatGPT Plus subscription gives it a quota separate from your Claude plan; Antigravity runs `agy` in plan mode with the sandbox on and a deny rule for each tool action, model left to `agy` (`agy-default/high`). Each High or release review ends with a `VERDICT:` line. One run stays inside 570 s.
 - **Egress.** A provider gets one prompt and nothing else: the plan text, or the diff (20 lines of context) with the reviewer checklist and `docs/conventions.md` from the base branch. Each provider starts in an empty directory and reads the prompt on stdin (never as a process argument, which another local account could read with `ps`); Antigravity also runs with a private, empty agy home (no MCP servers, plugins, hooks or user agy settings; only the sign-in keychain is linked; its local conversation files are deleted with the run), and a message over 180000 bytes as sent (the stream-json line; non-ASCII text takes up to 12 bytes a character (\uXXXX, a surrogate pair outside the BMP)) is not sent to it (agy truncates longer input). gitleaks is required (without it nothing is sent) and scans that prompt once; a finding, a gitleaks that cannot run, or a secrets-file name in the change **refuses the run**. The scan is a **best-effort guard against accidents, not a security boundary**: the nine guarantees, each with a test, and the blind spots are in [`docs/rollout.md`](template/docs/rollout.md#cross-review-seat), and the summary is in [SECURITY.md](SECURITY.md#the-cross-review-seat-in-short). The diff leaves for OpenAI (codex) or Google (antigravity); on client work, get the client's OK first.
 - **Not on Review-only**: the script reviews its own repo, not someone else's PR.
@@ -352,8 +352,8 @@ template/                      # Everything here is installed, at the same paths
 │       ├── verify-review.sh   # verify-review: checks a saved review's quotes and coverage -> scripts/
 │       ├── review-stats.sh    # metrics: review-log counts for doctor -> scripts/
 │       └── roadmap/           # roadmap: a directory, -> scripts/roadmap/ (roadmap.sh, roadmap.py, merge-when-green.sh,
-│                              #   cleanup.sh, extract-prompt.md, README.md, templates/ seeds)
-├── scripts/                   # check.sh, extras.sh, doctor.sh, lint-hook.sh, capture-review.sh, cross-review.sh
+│                              #   cleanup.sh, release-prod-checks.sh, extract-prompt.md, README.md, templates/ seeds)
+├── scripts/                   # check.sh, extras.sh, doctor.sh, lint-hook.sh, capture-review.sh, cross-review.sh, session-drift-hook.sh
 └── .github/                   # CI runs check.sh all (actions pinned by SHA, gitleaks checksum-verified); dependabot
 ```
 

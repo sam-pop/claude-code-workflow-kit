@@ -31,6 +31,12 @@ the poll and the merge. A pull request with no contexts has statusCheckRollup nu
 the checks, unless the pull request holds rollup_state. MergePr refuses
 a closed pull request and an expectedHeadOid that is not the head, as GitHub does; on success it sets state
 MERGED and records merged_with (the merge method) and merged_head.
+
+Release and session tests also use these: REST GET repos/<o>/<r>/commits/<sha>/pulls (op commitPulls) answers
+s["commit_pulls"][<sha>], a list of {number, merged_at, base: {ref}}; `gh repo view --json nameWithOwner -q ...`
+(op repoView) answers s["current_repo"], else the first repo; `gh pr view <n> --json title,body` (op prView) reads
+s["pulls"][<repo>] rows with title and body; `gh issue view <n> --json state -q .state` (op issueView) reads
+s["issues"][<repo>] rows and prints OPEN or CLOSED. -q takes only `.field`. Failure injection works on these ops.
 """
 import json
 import os
@@ -462,6 +468,11 @@ def rest(s, method, path, body):
     """(op, rec, action) for a REST call; action runs the call and returns the JSON answer."""
     bare, _, qs = path.partition("?")
     query = parse_query(qs)
+    cm = re.match(r"^repos/([^/]+/[^/]+)/commits/([0-9a-fA-F]+)/pulls$", bare)
+    if cm and method == "GET":
+        crec = {"op": "commitPulls", "kind": "rest", "method": method, "path": path, "mutating": False,
+                "root": None, "fail": None, "applied": False}
+        return "commitPulls", crec, lambda: s.get("commit_pulls", {}).get(cm.group(2), [])
     m = re.match(r"^repos/([^/]+/[^/]+)/(labels|milestones|issues)$", bare)
     verbs = {("GET", "labels"): "listLabels", ("POST", "labels"): "createLabel",
              ("GET", "milestones"): "listMilestones", ("POST", "milestones"): "createMilestone",
@@ -522,10 +533,65 @@ def create_rest(s, slug, what, items, b):
 # ---------------------------------------------------------------------------------------------
 
 
+def porcelain(argv):
+    """`gh repo view`, `gh pr view <n>` and `gh issue view <n>` with --json <fields> and -q .<field>."""
+    kind, positional, fields, jq = "%s %s" % (argv[0], argv[1] if len(argv) > 1 else ""), [], None, None
+    i = 2
+    while i < len(argv):
+        if argv[i] == "--json":
+            fields = argv[i + 1].split(",")
+            i += 2
+        elif argv[i] in ("-q", "--jq"):
+            jq = argv[i + 1]
+            i += 2
+        else:
+            positional.append(argv[i])
+            i += 1
+    op = {"repo view": "repoView", "pr view": "prView", "issue view": "issueView"}.get(kind)
+    s = load()
+    rec = {"op": op or "unsupported", "kind": "porcelain", "method": "GET", "path": " ".join(argv), "mutating": False,
+           "root": None, "fail": None, "applied": False}
+    if not op:
+        log(rec)
+        sys.stderr.write("fake gh: unsupported command: %s\n" % " ".join(argv))
+        return 1
+    mode, _ = injected(s, op)
+    rec["fail"] = mode
+    log(rec)
+    save(s)
+    if mode:
+        hang(mode)
+        f = failure(mode)
+        sys.stderr.write(f.err + "\n")
+        return 1
+    slug = s.get("current_repo") or next(iter(s["repos"]), "")
+    if op == "repoView":
+        data = {"nameWithOwner": slug}
+    else:
+        number = int(positional[0]) if positional and positional[0].isdigit() else -1
+        rows = s["pulls" if op == "prView" else "issues"].get(slug, [])
+        row = next((r for r in rows if r.get("number") == number), None)
+        if row is None:
+            sys.stderr.write("fake gh: no such %s #%s in %s\n" % (kind.split()[0], positional[:1], slug))
+            return 1
+        data = dict(row)
+        if op == "issueView":
+            data["state"] = str(data.get("state", "open")).upper()
+    data = {k: data.get(k) for k in fields} if fields else data
+    m = re.fullmatch(r"\.(\w+)", jq or "")
+    if jq and not m:
+        sys.stderr.write("fake gh: unsupported -q %s\n" % jq)
+        return 1
+    sys.stdout.write((str(data.get(m.group(1), "")) if m else json.dumps(data)) + "\n")
+    return 0
+
+
 def main(argv):
     if argv[:2] == ["auth", "status"]:
         print("github.com\n  Logged in to github.com account tester (fake)")
         return 0
+    if argv[:1] in (["repo"], ["pr"], ["issue"]):
+        return porcelain(argv)
     if not argv or argv[0] != "api":
         sys.stderr.write("fake gh: unsupported command: %s\n" % " ".join(argv))
         return 1

@@ -6,7 +6,7 @@
 # reports are counted on their own lines and never as Claude reviews:
 #   codex (30d): reports N fixed F dismissed X verdicts V[ block B (P%)]   (the same for antigravity)
 #   cross-review owed (30d): N open M   (open: no later report of the same commit and kind: a plan-owed record closes on
-#                                        a codex, antigravity or cross plan report, a high or release one on a non-plan report)
+#                                        a codex, antigravity or cross plan report, a high, diff or release one on a non-plan report)
 # A report counts for the provider named in its file name; a `-cross` report counts per block (the
 # `## Codex review:` / `## Antigravity review:` headings), and its `## Seat verdict` is nobody's. A block's
 # verdict is its last `VERDICT:` line; reports saved before 1.9 have none. Prints counts only.
@@ -42,7 +42,7 @@ import os, re, time
 DIR = "docs/reviews"
 NOW = time.time()
 VERDICT = re.compile(r"^VERDICT: (MERGE|NEEDS FIXES|BLOCK)\s*$")
-OWED_DIFF = re.compile(r"^## Cross review owed: (high|release) \S+\.\.\S+ ")
+OWED_DIFF = re.compile(r"^## Cross review owed: (high|diff|release) \S+\.\.\S+ ")
 BLOCK = re.compile(r"^## (Codex|Antigravity) (plan )?review:")
 NAME = re.compile(r"^\d{4}-\d\d-\d\d-\d{6}-([0-9a-f]{4,64}|nogit)(?:-\d+)?-([a-z-]+)\.md$")
 PROVIDERS = ("codex", "antigravity")
@@ -93,7 +93,7 @@ for n in names:
                 seg.append(ln)
     m = NAME.match(n)
     if m and n.endswith("-owed.md") and recent:
-        # the kind is in the record's own header: a diff label is "<high|release> <range>", a plan's is its file
+        # the kind is in the record's own header: a diff label is "<high|diff|release> <range>", a plan's is its file
         diff = bool(OWED_DIFF.match(lines[0])) if lines else False
         owed.append((n, m.group(1), diff))
     if m and n.endswith(("-codex.md", "-antigravity.md", "-cross.md", "-codex-plan.md", "-antigravity-plan.md", "-cross-plan.md")):
