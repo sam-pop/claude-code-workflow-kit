@@ -339,6 +339,7 @@ Only `template/` is installed: `scripts/install.sh` copies its files into your r
 ```text
 template/                      # Everything here is installed, at the same paths; nothing else is
 ├── CLAUDE.md                  # Index template: stack, commands, layout, rules, workflow
+├── AGENTS.md                  # Pointer for Codex, Antigravity and other agents: read CLAUDE.md and conventions; review-seat rules
 ├── TAILOR.md                  # Instructions for the session that adapts the kit (deleted after)
 ├── HOW-TO-USE.md              # Operator guide: daily commands, extras, upkeep, ownership
 ├── docs/                      # conventions, decisions, open, rollout; reviews/ holds saved reports
@@ -494,7 +495,7 @@ The full list, the cross-review scan's guarantees and blind spots, the policy fo
 <details>
 <summary><strong>Does this work with models other than Claude?</strong></summary>
 
-The agent files and hooks use Claude Code's formats, but a second opinion from another model family is built in: `scripts/extras.sh on codex` or `on antigravity` turns on an optional Codex or Antigravity reviewer. An `AGENTS.md` for other tools is under consideration. The process (decisions vs open items, mechanical vs judgment rules, `check.sh` as the single entry point) is tool-agnostic and ports easily.
+The agent files and hooks use Claude Code's formats, but a second opinion from another model family is built in: `scripts/extras.sh on codex` or `on antigravity` turns on an optional Codex or Antigravity reviewer. The kit installs a short `AGENTS.md` that points other agents to `CLAUDE.md` and `docs/conventions.md` and states the review-seat rules. The process (decisions vs open items, mechanical vs judgment rules, `check.sh` as the single entry point) is tool-agnostic and ports easily.
 </details>
 
 <details>
