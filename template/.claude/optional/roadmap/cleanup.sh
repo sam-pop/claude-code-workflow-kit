@@ -10,6 +10,9 @@
 #     project.config.yml adds more). Every other worktree is only reported.
 #   - delete a local branch that is an ancestor of origin/<base> and that no worktree has checked out. A branch
 #     that was squash-merged is not an ancestor, so it is kept: delete it by hand.
+#   - copy the untracked docs/reviews/*.md of every inspected worktree into the main checkout's docs/reviews/ first
+#     (cp -n: an existing file is never overwritten), so a review report is never lost with a worktree; the worktree
+#     itself is kept while it holds an untracked file.
 #   - run `git worktree prune`.
 # <base> is base_branch in project.config.yml, else main. Nothing remote is ever changed. With git older than 2.36
 # (no NUL-separated worktree list) worktrees are listed but none is removed.
@@ -140,6 +143,36 @@ EOF_PATTERNS
   done <"$tmp/ignored"
 }
 
+# backup_reviews <admin dir> <worktree>: copy the worktree's untracked docs/reviews/*.md (not in subdirectories, not
+# symlinks) to the main checkout's docs/reviews/, never over an existing file. A dry run prints the copy.
+backup_reviews() {
+  local admin=$1 dir=$2 f dest
+  if [ -L "$ROOT/docs" ] || [ -L "$ROOT/docs/reviews" ]; then return 0; fi
+  wt_git "$admin" "$dir" ls-files --others --exclude-standard -z -- docs/reviews >"$tmp/reviews" 2>/dev/null || {
+    fail "git ls-files failed in $dir; its review reports were not checked"
+    return 0
+  }
+  while IFS= read -r -d '' f; do
+    case "$f" in
+      docs/reviews/*/*) continue ;;
+      docs/reviews/*.md) ;;
+      *) continue ;;
+    esac
+    [ -f "$dir/$f" ] && [ ! -L "$dir/$f" ] || continue
+    dest="$ROOT/$f"
+    if [ -e "$dest" ] || [ -L "$dest" ]; then
+      say "  review report $f already exists in the main checkout; not overwritten"
+      continue
+    fi
+    [ "$APPLY" != 1 ] || mkdir -p "$ROOT/docs/reviews" || {
+      fail "mkdir $ROOT/docs/reviews"
+      continue
+    }
+    act cp -n "$dir/$f" "$dest"
+    if [ "$APPLY" != 1 ] || [ -f "$dest" ]; then backed=$((backed + 1)); fi
+  done <"$tmp/reviews"
+}
+
 # --- fetch ----------------------------------------------------------------------------------------------
 say "== fetch (git fetch --prune origin runs even without --apply)"
 git fetch --prune origin --quiet || {
@@ -214,6 +247,7 @@ ROOT=${WT_PATH[0]} # git lists the main worktree first
 say ""
 say "== worktrees (main checkout: $ROOT, never touched)"
 removed=0
+backed=0
 would_branches="$tmp/would-remove-branches"
 : >"$would_branches"
 i=1
@@ -258,6 +292,7 @@ while [ "$i" -lt "$N" ]; do
   [ -z "$active" ] || why="$why active(touched in the last 2 hours)"
   [ -z "$keep" ] || why="$why ignored-files-to-copy-out:${keep% }"
   say "  [$kind] $p branch=${br:-DETACHED} merged=$merged${why:+ kept:$why}"
+  [ "$status_failed" = 1 ] || backup_reviews "$admin" "$p"
   if [ -z "$ref" ]; then
     say "    -> detached HEAD: if it has commits you want, run: git -C '$p' switch -c <name>"
   elif [ "$kind" != claude ]; then
@@ -270,6 +305,7 @@ while [ "$i" -lt "$N" ]; do
     fi
   fi
 done
+say "review reports backed up: $backed"
 act git worktree prune
 
 # --- local branches ---------------------------------------------------------------------------------------

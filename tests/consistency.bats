@@ -372,6 +372,42 @@ assert r not in p.get("ask", []) and r not in p.get("allow", []), "also asked or
   assert_success
 }
 
+@test "template settings.json registers the session drift hook on UserPromptSubmit with a 10 s timeout" {
+  run python3 -I -c 'import json, sys
+groups = json.load(open(sys.argv[1]))["hooks"]["UserPromptSubmit"]
+hooks = [h for g in groups for h in g["hooks"]]
+sys.exit(0 if any("scripts/session-drift-hook.sh" in h["command"] and h["timeout"] == 10 and h["type"] == "command" for h in hooks) else 1)' template/.claude/settings.json
+  assert_success
+}
+
+@test "the roadmap pull request template opens with the Prod check line, names it once and has a Seats line" {
+  f=template/.claude/optional/roadmap/templates/pull_request_template.md
+  [[ "$(head -1 "$f")" == "Prod check:"* ]]
+  assert_equal "$(grep -c 'Prod check:' "$f")" 1
+  grep -q '^Seats:' "$f"
+}
+
+@test "the planner's Output block names Non-goals, Invariants, Done when and Out of scope" {
+  for k in 'Non-goals' 'Invariants' 'Done when' 'Out of scope'; do
+    grep -q "^\*\*$k\*\*" template/.claude/agents/planner.md || fail "planner.md has no **$k**"
+  done
+}
+
+@test "the writer stops with a spec gap instead of choosing a design" {
+  grep -q 'Trigger: spec gap' template/.claude/agents/writer.md
+}
+
+@test "rollout.md routes review seats by risk tier and Q3's one exception to never passing model" {
+  grep -q '^### Review seats$' template/docs/rollout.md
+  grep -q 'scripts/cross-review.sh diff' template/docs/rollout.md
+  grep -q 'model: "fable"' template/docs/rollout.md
+}
+
+@test "template/ names no project, client, tool prefix or Orca" {
+  run grep -rnE 'Cronxi|Kronos|CRONXI|Orca' template/
+  assert_failure 1
+}
+
 @test "AGENTS.md points to the canonical rule files and states the review-seat rules (#1)" {
   f=template/AGENTS.md
   [[ $(wc -l <"$f") -le 40 ]]

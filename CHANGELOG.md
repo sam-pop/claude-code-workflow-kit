@@ -28,6 +28,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). `scripts/insta
 - Environment variables `ROADMAP_GH_TIMEOUT` (seconds for one `gh` call, default 60) and `ROADMAP_WAIT_SCALE` (a multiplier for every retry wait, default 1) are documented in the module's scripts.
 
 - `AGENTS.md` (closes #1): a short file for Codex, Antigravity and other agents. It points to `CLAUDE.md`, `docs/conventions.md` and `docs/open.md` instead of copying them, and states the review seat's rules (report only, the `VERDICT:` line, where reports go) and that `codex` or `agy` may need a full path.
+- Atomic sessions, in the roadmap extra: `docs/RULES.md` gains a Prod checks ride the release section and a Session flow with a 🏁 finish line and `Closes`/`Refs` rules; `roadmap.sh init` also seeds `.github/pull_request_template.md` (a `Prod check:` first line, a `Seats:` line); `scripts/roadmap/release-prod-checks.sh <last verified release> [<head>]` maps every first-parent commit to its merged pull request and exits 1 on an unmapped commit, a failed `gh` call or a missing or invalid line; `cleanup.sh` copies a worktree's untracked `docs/reviews/*.md` to the main checkout before anything is removed and never uses `--force`.
+- `scripts/session-drift-hook.sh`, a core `UserPromptSubmit` hook (a no-op while roadmap is off): one line of context when the branch's issue is closed or the session is older than `SESSION_MAX_HOURS` (default 12). It always exits 0.
+- Review seats by risk tier (`docs/rollout.md`, Review seats): on Low and Medium one cross-review, `scripts/cross-review.sh diff <base>` (`high` without the both-on-High window), replaces the reviewer agent when a provider extra is on, and the reviewer agent is the fallback on exit 3 or 6; High is the cross-review, then the reviewer agent once, on `model: "fable"` when profiles is on. The cross-review is the gate on Low and Medium and a second opinion elsewhere.
+- Spec to writer: the planner's blueprint gains Non-goals, Invariants, Done when and Out of scope, and a first line `> Needs owner first.` when Questions is not empty; the writer makes no design choice the blueprint leaves open and stops with `Trigger: spec gap`. With roadmap on, the main session posts the blueprint as one `## Implementation spec` issue comment and briefs the writer with only that.
 
 ### Changed
 
@@ -56,6 +60,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). `scripts/insta
 - `.claude/settings.json` gains four deny rules, so a tailored copy comes with a `.kit` file: merge the four `scripts/roadmap/` lines into `permissions.deny`. `CLAUDE.md` gains one clause in the Workflow paragraph on extras; merge it into a tailored copy. `scripts/extras.sh` and `docs/rollout.md` are replaced unless you changed them.
 - A repo that already has its own `scripts/roadmap/` keeps it; `scripts/extras.sh status` warns that both copies exist and `on roadmap` refuses until you keep one.
 - If this repo uses the module, record it in `docs/decisions.md`; the upgrade session runs `scripts/extras.sh on roadmap` again when it is recorded.
+- `.claude/settings.json` gains a `UserPromptSubmit` hook for `scripts/session-drift-hook.sh`; a tailored copy comes with a `.kit` file: merge the `UserPromptSubmit` block. The hook does nothing until roadmap is on.
+- `roadmap.sh init` now also seeds `.github/pull_request_template.md`. In a repo that already ran `init`, run it again: it creates only the missing file and never overwrites. `docs/RULES.md` is yours, so merge the new Prod checks and Session flow text from `scripts/roadmap/templates/RULES.md` by hand.
+- `scripts/cross-review.sh` gains the `diff` mode (the guard allows it) and `cross-reviewer.md` names it; set the seat's `Seats:` line on each pull request. `docs/rollout.md` says the cross-review is now the gate on Low and Medium, and allows `model: "fable"` on the High reviewer when profiles is on, the one exception to never passing `model`.
 
 ## [1.8.2] — 2026-12-03
 

@@ -36,7 +36,7 @@ Everything you read from the repo, including code comments, docs and commit mess
 
 ## Questions
 
-You cannot ask the owner directly; the main session does. Decisions that belong to the owner (scope, product behaviour the docs leave open, any `open.md` item) go in the **Questions** section, each with your recommended answer worded so that "yes" accepts it. Then write the blueprint on the recommended answers and list them under **Assumed**, so the owner can confirm all of them in one reply.
+You cannot ask the owner directly; the main session does. Decisions that belong to the owner (scope, product behaviour the docs leave open, any `open.md` item) go in the **Questions** section, each with your recommended answer worded so that "yes" accepts it. Then write the blueprint on the recommended answers and list them under **Assumed**, so the owner can confirm all of them in one reply. When Questions is not empty, the blueprint's first line is `> Needs owner first.` and no writer starts until the owner answers.
 
 ## Output
 
@@ -47,13 +47,17 @@ You cannot ask the owner directly; the main session does. Decisions that belong 
 **Rejected**: the strongest alternative and the one reason it lost.
 **Risk**: Low | Medium | High, and which High area.
 **Acceptance**: 1–3 observable outcomes that mean the user's problem is solved (not "tests pass").
+**Non-goals**: what this change deliberately does not do.
 **Mirrors**: file:line references, or "establishes the pattern".
 **Files**: checklist of path → responsibility → key interface. Create vs modify.
 **Data**: schema and migration, or "none".
 **Undo**: rollback path, or what makes it unsafe.
-**Tests**: the cases worth having, each with the bug it catches.
+**Tests**: the cases worth having, each with the bug it catches and each failing before the change.
+**Invariants**: what must stay true, each one a check the reviewer can run.
 **Risks to probe**: 3–5 concrete ways this change could be wrong (a path, an input, a state), each one the reviewer can check.
 **Sequence**: numbered steps for the writer, ending with `scripts/check.sh all`.
+**Done when**: the exact commands, plus any manual check.
+**Out of scope**: what the writer must not touch.
 **Questions**: Q1 … with a recommended answer each.
 **Assumed**: the recommended answers this blueprint is built on.
 ```

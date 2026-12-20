@@ -67,7 +67,7 @@ With the **roadmap** extra on, GitHub issues and a project board hold the backlo
 
 ```bash
 scripts/extras.sh on roadmap
-scripts/roadmap/roadmap.sh init                       # copies project.config.yml, docs/ROADMAP.md, docs/RULES.md
+scripts/roadmap/roadmap.sh init                       # copies project.config.yml, docs/ROADMAP.md, docs/RULES.md, .github/pull_request_template.md
 scripts/roadmap/roadmap.sh check --offline            # after you fill in project.config.yml
 gh auth refresh -s project                            # the board needs the project scope
 ```
@@ -75,7 +75,9 @@ gh auth refresh -s project                            # the board needs the proj
 - **New repo: bootstrap.** `scripts/roadmap/roadmap.sh bootstrap` shows what it would create; `bootstrap --apply` creates the labels, milestones and a board linked to the repo, with Priority, Effort and Workstream fields. A second `--apply` changes nothing. It ends with a list of steps only you can do and exits 3 while any remain.
 - **Existing backlog: adopt.** `roadmap.sh adopt extract docs/TODO.md` reads the file with a model (the text leaves for the model vendor; not for files with secrets) and writes a plan and `import.json` into `data_dir`. Read the plan and edit `import.json`, then `adopt import --apply` creates one issue per entry on the board, and `adopt freeze docs/TODO.md --apply` marks the file as frozen with a link to each issue. Rerunning any step changes nothing.
 - **Merge.** `scripts/roadmap/merge-when-green.sh <pr> <sha-prefix>` shows the checks; add `--apply` to wait for them and merge. It merges only the head you named, and only when the same checks have passed on two polls in a row (a pull request with no checks never merges; skipped checks count as passed). Agents are denied it, the dry run included, as a guard against accidents, not attacks: you run it. Make the checks that matter required in branch protection.
-- **Clean up.** `scripts/roadmap/cleanup.sh` shows the worktrees and local branches whose work has landed; `--apply` removes them. Agents are denied `--apply` (the dry run is allowed).
+- **Releases.** Every pull request body opens with a `Prod check:` line; before a release, `scripts/roadmap/release-prod-checks.sh <last fully verified release>` lists each one and exits 1 on a missing, invalid or unmapped entry (`docs/RULES.md`, Prod checks ride the release).
+- **Sessions.** One issue per session; the session's last report opens with 🏁. A core hook, `scripts/session-drift-hook.sh` (registered in `settings.json`, silent while roadmap is off), adds one line of context when the branch's issue is closed or the session is older than `SESSION_MAX_HOURS` (default 12).
+- **Clean up.** `scripts/roadmap/cleanup.sh` shows the worktrees and local branches whose work has landed; `--apply` removes them. Agents are denied `--apply` (the dry run is allowed). Before anything is removed, an untracked `docs/reviews/*.md` in a worktree is copied to the main checkout (never over an existing file), and the worktree is kept.
 - **By hand, once.** In the board's settings, rename Status Todo to Triage and add Next, In progress, In review, Blocked and Parked; on its Workflows page, set up auto-add (filter `is:issue is:open`) and the Status workflows. The module never changes a Status option, so these stay yours. `bootstrap` prints the exact list; `roadmap.sh check` exits 0 when none remain.
 
 ## Daily
@@ -86,7 +88,7 @@ gh auth refresh -s project                            # the board needs the proj
 | A larger change | "Run the planner on X." Answer its questions (reply "yes" to accept all recommendations). "Now the writer, then the reviewer, and show me the findings." |
 | To understand code first | "Explore how X works." (built-in Explore agent) |
 | A Review-only PR | In the review workspace: "Review PR #42 in <repo>." |
-| A High-risk change (auth, money, personal data, secrets, migrations, `.claude/` `scripts/` CI) | "Run the planner, the writer, then the reviewer at the High tier (see `docs/rollout.md`, Risk tiers)." If the codex or antigravity extra is on, add: "then the cross-reviewer." |
+| A High-risk change (auth, money, personal data, secrets, migrations, `.claude/` `scripts/` CI) | "Run the planner, the writer, then the reviewer at the High tier (see `docs/rollout.md`, Risk tiers)." If the codex or antigravity extra is on, add: "then the cross-reviewer; on Low or Medium it replaces the reviewer (`docs/rollout.md`, Review seats)." |
 | A release (Shared, Review-only) | "Run the cross-reviewer in release mode (if a provider is on), then the security auditor, and write the report to docs/security.md." After the audit, fill in the `served:` model from `/tasks`. |
 | To start a board for a new repo | "Run scripts/roadmap/roadmap.sh bootstrap, show me the output, then apply it when I say go." (roadmap extra) |
 | To move an old TODO file into issues | "Run roadmap.sh adopt extract on docs/TODO.md and show me the plan." Review `import.json`, then "import it with --apply, then freeze the file." (roadmap extra) |

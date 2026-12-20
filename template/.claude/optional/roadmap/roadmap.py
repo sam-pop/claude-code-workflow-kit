@@ -2608,6 +2608,7 @@ SEEDS = (
     ("project.config.yml", CONFIG_NAME),
     ("ROADMAP.md", "docs/ROADMAP.md"),
     ("RULES.md", "docs/RULES.md"),
+    ("pull_request_template.md", ".github/pull_request_template.md"),
 )
 
 

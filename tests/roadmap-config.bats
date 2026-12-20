@@ -358,20 +358,31 @@ tue"
   assert_output "$(cd "$BATS_TEST_TMPDIR" && pwd -P)/abs-data"
 }
 
-@test "init copies the three seeds, creating docs/ when needed" {
+@test "init copies the seeds, creating docs/ and .github/ when needed" {
   rm -rf docs
   run "$RM" init
   assert_success
   assert_output --partial "created: project.config.yml"
   assert_output --partial "created: docs/ROADMAP.md"
   assert_output --partial "created: docs/RULES.md"
+  assert_output --partial "created: .github/pull_request_template.md"
   assert_output --partial "check --offline"
   cmp project.config.yml scripts/roadmap/templates/project.config.yml
   cmp docs/ROADMAP.md scripts/roadmap/templates/ROADMAP.md
   cmp docs/RULES.md scripts/roadmap/templates/RULES.md
+  cmp .github/pull_request_template.md scripts/roadmap/templates/pull_request_template.md
 }
 
-@test "init never overwrites: a second run skips all three, and an edited file keeps its edit" {
+@test "init skips an existing pull request template and never overwrites it" {
+  mkdir -p .github
+  echo "mine" >.github/pull_request_template.md
+  run "$RM" init
+  assert_success
+  assert_output --partial "skipped: .github/pull_request_template.md exists"
+  assert_equal "$(cat .github/pull_request_template.md)" mine
+}
+
+@test "init never overwrites: a second run skips all four, and an edited file keeps its edit" {
   run "$RM" init
   assert_success
   echo "# my edit" >>docs/RULES.md
@@ -381,6 +392,7 @@ tue"
   assert_output --partial "skipped: project.config.yml exists"
   assert_output --partial "skipped: docs/ROADMAP.md exists"
   assert_output --partial "skipped: docs/RULES.md exists"
+  assert_output --partial "skipped: .github/pull_request_template.md exists"
   refute_output --partial "created:"
   cmp docs/RULES.md "$BATS_TEST_TMPDIR/rules-before"
 }
@@ -427,7 +439,7 @@ tue"
 }
 
 @test "the seeds hold no product content and no tool names" {
-  run grep -riE 'Kronos|Cronxi|needs-sam|Firebase|Conductor|Prod check|Models by role|Orca|claude|codex|fable|opus|sonnet' scripts/roadmap/templates
+  run grep -riE 'Kronos|Cronxi|needs-sam|Firebase|Conductor|Models by role|Orca|claude|codex|fable|opus|sonnet' scripts/roadmap/templates
   assert_failure 1
   run grep -c 'needs-owner' scripts/roadmap/templates/RULES.md
   assert_success
