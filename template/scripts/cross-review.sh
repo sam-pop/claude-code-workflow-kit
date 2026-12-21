@@ -767,8 +767,8 @@ if [[ -n "$changed" ]]; then
 fi
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/cross-review.XXXXXX")" || exit 1 # TMPDIR on BSD as on GNU
-tmp="$(cd -P -- "$tmp" >/dev/null && pwd -P)" || exit 1 # absolute: a relative TMPDIR would break the cd steps
-if in_repo "$tmp"; then # a provider's empty directory under the change would load its CLAUDE.md, AGENTS.md or settings
+tmp="$(cd -P -- "$tmp" >/dev/null && pwd -P)" || exit 1            # absolute: a relative TMPDIR would break the cd steps
+if in_repo "$tmp"; then                                            # a provider's empty directory under the change would load its CLAUDE.md, AGENTS.md or settings
   rmdir -- "$tmp" 2>/dev/null
   echo "cross-review: TMPDIR is inside the repository; set it outside (for example TMPDIR=/tmp) and run again" >&2
   exit 2
