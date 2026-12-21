@@ -136,7 +136,7 @@ mk_delta() {
   git add -A && git commit -qm "feature"
   from=$(git rev-parse --short HEAD)
   printf '## Codex review: high — commit %s\nF1 [Important] src/feature.txt:1 — LATE-REPORT-MARKER\n' "$from" \
-    >docs/reviews/2026-12-20-120000-$from-codex.md
+    >docs/reviews/2026-12-20-120000-"$from"-codex.md
   git add -A && git commit -qm "review report"
   printf 'FIX-LINE\n' >src/fix.txt
   git add -A && git commit -qm "fix F1"
@@ -234,17 +234,17 @@ mk_delta() {
 
 # --- the headless Claude seat ---
 
-@test "claude seat: read-only tools only, the prompt on stdin, run from an empty directory (no project settings or hooks load), the pinned model" {
+@test "claude seat: read-only tools only, the prompt on stdin, run from an empty directory (no project settings or hooks load), the opus alias by default" {
   on_and_publish claude
   echo change >>src/app.txt
   STUB_CODEX_RC=1 STUB_CODEX_ERR="ERROR: You've hit your usage limit." STUB_CLAUDE_OUTPUT=$'### Summary\nok\nVERDICT: MERGE' run seat high
   assert_success
-  assert_line --index 0 --regexp '^## Claude review: high origin/main\.\.worktree — claude-opus-5-5/default — commit [0-9a-f]+$'
+  assert_line --index 0 --regexp '^## Claude review: high origin/main\.\.worktree — opus/default — commit [0-9a-f]+$'
   assert_equal "$(claude_calls)" 1
   run python3 -I -c 'import sys; print("\n".join(a.decode() for a in open(sys.argv[1], "rb").read().split(b"\0")[:-1]))' "$STUB_LOG/claude-1.args"
   assert_output "-p
 --model
-claude-opus-5-5
+opus
 --tools
 Read,Grep,Glob
 --allowedTools

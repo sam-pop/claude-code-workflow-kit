@@ -102,7 +102,7 @@ The cross-reviewer is the one agent that asks another model family for a second 
   | `CROSS_REVIEW_MODE` | `fallback` (the next provider runs only when the one before could not review), `both` (all in parallel, one report), `single` (the first on only) | `fallback` |
   | `CROSS_REVIEW_HIGH_BOTH_UNTIL` | `YYYY-MM-DD`: through that date `high` runs `both`; `plan` and `release` follow the mode; afterwards the seat line says `both-on-High window ended <date>` | unset |
   | `CROSS_REVIEW_CODEX_BIN`, `CROSS_REVIEW_AGY_BIN` | the absolute path of the `codex` or `agy` CLI, for a `PATH` that lacks it (a non-login shell often has no `~/.local/bin`); it must be an executable that does not resolve inside the repository, otherwise the run exits 2 with nothing sent. Without them the seat uses `command -v`, then `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and `~/.npm-global/bin` | unset |
-  | `CROSS_REVIEW_CLAUDE_MODEL` | the headless Claude seat's model: `claude-<name>`, or `fable`, `opus`, `sonnet`, `haiku` | `claude-opus-5-5` |
+  | `CROSS_REVIEW_CLAUDE_MODEL` | the headless Claude seat's model: `claude-<name>`, or `fable`, `opus`, `sonnet`, `haiku` | `opus` (follows new releases) |
   | `CROSS_REVIEW_BUDGET` | whole seconds from 10 to 570 for the whole run; the limits below scale with it, except the flat 6 s reserve and the 5 s kill grace | 570 |
 
   The date is read as a **local** date, from the machine's clock where the script runs: a CI runner on UTC and a laptop in another zone can differ by a day around midnight, so set the date a day later than you need.
@@ -148,7 +148,7 @@ The cross-reviewer is the one agent that asks another model family for a second 
 
 ### claude
 
-`scripts/extras.sh on claude` moves `scripts/cross-review-claude.sh` from `.claude/optional/` into `scripts/`. It needs the `claude` CLI on `PATH`. With it on, a run is owed only when Codex, Antigravity and Claude all fail. It runs `claude -p` with `CROSS_REVIEW_CLAUDE_MODEL` (default `claude-opus-5-5`) from the seat's empty directory (no project settings, hooks or `CLAUDE.md` of the change under review load), with the prompt on stdin and only read-only tools: Read, Grep and Glob, no Bash (the prompt already holds the diff, the commit log and the pull request), in `dontAsk` mode with no MCP server and no saved session. It is the same model family as the session, so it is a second pass rather than a cross-model opinion; note that on the Review record.
+`scripts/extras.sh on claude` moves `scripts/cross-review-claude.sh` from `.claude/optional/` into `scripts/`. It needs the `claude` CLI on `PATH`. With it on, a run is owed only when Codex, Antigravity and Claude all fail. It runs `claude -p` with `CROSS_REVIEW_CLAUDE_MODEL` (default `opus`) from the seat's empty directory (no project settings, hooks or `CLAUDE.md` of the change under review load), with the prompt on stdin and only read-only tools: Read, Grep and Glob, no Bash (the prompt already holds the diff, the commit log and the pull request), in `dontAsk` mode with no MCP server and no saved session. It is the same model family as the session, so it is a second pass rather than a cross-model opinion; note that on the Review record.
 
 ### profiles
 

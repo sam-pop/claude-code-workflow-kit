@@ -32,7 +32,7 @@
 #   CROSS_REVIEW_AGY_BIN          not inside the repository. Without them: `command -v`, then ~/.local/bin,
 #                                 /opt/homebrew/bin, /usr/local/bin and ~/.npm-global/bin
 #   CROSS_REVIEW_CLAUDE_MODEL     the model of the headless Claude seat (the claude extra): claude-<name> or an alias
-#                                 (fable, opus, sonnet, haiku); default claude-opus-5-5
+#                                 (fable, opus, sonnet, haiku); default opus, which follows new releases
 # A bad value exits 2 with nothing sent. A provider that is on (its adapter is at scripts/) but not in the
 # order is never called.
 #
@@ -700,7 +700,7 @@ for p in "${ORDER_LIST[@]}"; do
   seen="$seen$p,"
 done
 # The Claude seat's model goes into a process argument: a fixed shape, never an option.
-CLAUDE_MODEL="${CROSS_REVIEW_CLAUDE_MODEL-claude-opus-5-5}"
+CLAUDE_MODEL="${CROSS_REVIEW_CLAUDE_MODEL-opus}"
 [[ "$CLAUDE_MODEL" =~ ^(claude-[a-z0-9][a-z0-9.-]*|fable|opus|sonnet|haiku)$ ]] \
   || badcfg "CROSS_REVIEW_CLAUDE_MODEL must be claude-<name> or fable, opus, sonnet or haiku (got: $(safe_name <<<"$CLAUDE_MODEL"))"
 case "$SEAT_MODE" in fallback | both | single) ;; *) badcfg "CROSS_REVIEW_MODE must be fallback, both or single (got: $(safe_name <<<"$SEAT_MODE"))" ;; esac
