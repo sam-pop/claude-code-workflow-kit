@@ -6,12 +6,12 @@
 # before it runs (docs/rollout.md, Extras, Cross-review seat).
 #
 # The model is CROSS_REVIEW_CLAUDE_MODEL (the seat checks its shape; default claude-opus-5-5), at the CLI's default
-# effort. The call, from the repository root (the code already goes to the same provider as the session's own), with
-# the prompt on stdin: claude -p --model <m> --tools Read,Grep,Glob,Bash --allowedTools Read Grep Glob
-# "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" "Bash(gh pr view:*)" --permission-mode dontAsk
-# --strict-mcp-config --no-session-persistence --output-format text. Read-only tools only: no Edit, Write or
-# WebFetch, no MCP server, and any Bash command outside the four prefixes is denied without asking. Ceiling: the
-# Read tool can open any file the account can read, as Codex's read-only sandbox can.
+# effort. The call, from the seat's empty directory (as for every provider: a project .claude/settings.json, hook
+# or CLAUDE.md in the change under review is never loaded), with the prompt on stdin: claude -p --model <m> --tools Read,Grep,Glob --allowedTools Read Grep Glob
+# --permission-mode dontAsk --strict-mcp-config --no-session-persistence --output-format text. Read-only tools only:
+# no Bash, Edit, Write or WebFetch, and no MCP server. No Bash at all: a prefix rule such as Bash(git diff:*) also
+# allows `git diff --output=<path>`, which writes a file; the prompt already holds the diff, the log and the pull
+# request. Ceiling: the Read tool can open any file the account can read, as Codex's read-only sandbox can.
 # A limit is only the CLI's own line (`Claude AI usage limit reached…`, `You've hit your limit…`) with a failed
 # exit: a review that quotes such a line is still a review.
 # Contract: adapter_run <prompt-file> <empty-dir> <out-dir> <limit-s> writes <out-dir>/result (put lines: title,
@@ -23,7 +23,7 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
 fi
 
 adapter_run() {
-  local prompt=$1 out=$3 limit=$4 rc bin last
+  local prompt=$1 empty=$2 out=$3 limit=$4 rc bin last
   put "$out" title Claude
   put "$out" model "$CLAUDE_MODEL"
   put "$out" effort default
@@ -34,10 +34,9 @@ adapter_run() {
     put "$out" reason "not installed"
     return 0
   fi
-  printf '%s\0' "$bin" -p --model "$CLAUDE_MODEL" --tools Read,Grep,Glob,Bash \
-    --allowedTools Read Grep Glob "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" "Bash(gh pr view:*)" \
+  printf '%s\0' "$bin" -p --model "$CLAUDE_MODEL" --tools Read,Grep,Glob --allowedTools Read Grep Glob \
     --permission-mode dontAsk --strict-mcp-config --no-session-persistence --output-format text >"$out/argv.z"
-  run_limited "$limit" "$PWD" "$prompt" "$out/stdout" "$out/stderr" "$out/argv.z"
+  run_limited "$limit" "$empty" "$prompt" "$out/stdout" "$out/stderr" "$out/argv.z"
   rc=$?
   if ((rc == 126)); then # the runner's own pre-start failure: claude never ran, nothing was handed over
     put "$out" status unavailable

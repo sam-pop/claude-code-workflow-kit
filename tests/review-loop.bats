@@ -198,7 +198,7 @@ mk_delta() {
 
 # --- the headless Claude seat ---
 
-@test "claude seat: read-only tools only, the prompt on stdin, run from the repository, the pinned model" {
+@test "claude seat: read-only tools only, the prompt on stdin, run from an empty directory (no project settings or hooks load), the pinned model" {
   on_and_publish claude
   echo change >>src/app.txt
   STUB_CODEX_RC=1 STUB_CODEX_ERR="ERROR: You've hit your usage limit." STUB_CLAUDE_OUTPUT=$'### Summary\nok\nVERDICT: MERGE' run seat high
@@ -210,15 +210,11 @@ mk_delta() {
 --model
 claude-opus-5-5
 --tools
-Read,Grep,Glob,Bash
+Read,Grep,Glob
 --allowedTools
 Read
 Grep
 Glob
-Bash(git diff:*)
-Bash(git log:*)
-Bash(git show:*)
-Bash(gh pr view:*)
 --permission-mode
 dontAsk
 --strict-mcp-config
@@ -226,7 +222,8 @@ dontAsk
 --output-format
 text"
   grep -q '^=== BEGIN DIFF ===$' "$STUB_LOG/claude-1.stdin"
-  [[ "$(cut -d' ' -f1 "$STUB_LOG/claude-1.cwd")" == "$(pwd -P)" ]]
+  read -r cwd entries <"$STUB_LOG/claude-1.cwd"
+  [[ "$cwd" != "$(pwd -P)"* && "$entries" == entries=0 ]] || fail "claude ran in $cwd ($entries)"
 }
 
 @test "claude seat: CROSS_REVIEW_CLAUDE_MODEL picks the model; a bad value exits 2 with nothing sent" {

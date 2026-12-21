@@ -143,7 +143,7 @@ switch() { # on|off name
   fi
   if [[ "$want" == on && "$x" == claude ]]; then
     command -v claude >/dev/null || echo "warn: the claude CLI is not on PATH"
-    echo "The headless Claude seat reviews when Codex and Antigravity cannot, with read-only tools from the repository root; same model family as the session, so it is a second pass, not a cross-model opinion. Model: CROSS_REVIEW_CLAUDE_MODEL (default claude-opus-5-5)."
+    echo "The headless Claude seat reviews when Codex and Antigravity cannot, with read-only tools from an empty directory; same model family as the session, so it is a second pass, not a cross-model opinion. Model: CROSS_REVIEW_CLAUDE_MODEL (default claude-opus-5-5)."
   fi
   if [[ "$want" == on && "$x" == roadmap ]]; then
     command -v gh >/dev/null || echo "warn: gh (GitHub CLI) is not installed; every roadmap command but init, get, check --offline, adopt extract and adopt freeze needs it"
