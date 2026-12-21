@@ -130,6 +130,42 @@ mk_delta() {
   assert_output --partial "delta: fixed"
 }
 
+@test "delta: a report committed after the reviewed commit still reaches the prompt" {
+  git checkout -q -b feat
+  printf 'FEATURE-LINE\n' >src/feature.txt
+  git add -A && git commit -qm "feature"
+  from=$(git rev-parse --short HEAD)
+  printf '## Codex review: high — commit %s\nF1 [Important] src/feature.txt:1 — LATE-REPORT-MARKER\n' "$from" \
+    >docs/reviews/2026-12-20-120000-$from-codex.md
+  git add -A && git commit -qm "review report"
+  printf 'FIX-LINE\n' >src/fix.txt
+  git add -A && git commit -qm "fix F1"
+  STUB_GH_DOWN=1 run seat delta "$from" HEAD
+  assert_success
+  grep -q '^=== docs/reviews/2026-12-20-120000-.*-codex.md ===$' "$STUB_LOG/codex.1.prompt" # in the reports section, not only the diff
+}
+
+@test "delta: no earlier report and no pull request means nothing to re-check: exit 2, nothing sent" {
+  git checkout -q -b feat
+  printf 'FEATURE-LINE\n' >src/feature.txt
+  git add -A && git commit -qm "feature"
+  from=$(git rev-parse --short HEAD)
+  printf 'FIX-LINE\n' >src/fix.txt
+  git add -A && git commit -qm "fix"
+  STUB_GH_DOWN=1 run seat delta "$from" HEAD
+  assert_failure 2
+  assert_equal "$(codex_calls)" 0
+}
+
+@test "a TMPDIR inside the repository is refused: a provider's empty directory must not sit under the change" {
+  mkdir -p .tmp
+  printf 'x\n' >>src/app.txt
+  TMPDIR="$PWD/.tmp" run seat high origin/main
+  assert_failure 2
+  assert_equal "$(codex_calls)" 0
+  grep -q 'TMPDIR' "$BATS_TEST_TMPDIR/seat.err"
+}
+
 @test "delta reports are saved with a round number per commit, and an earlier round is never overwritten" {
   sha=$(git rev-parse --short HEAD)
   for first in "## Codex delta review: a..b — gpt-6.1-sol/high — commit $sha" "## Claude delta review: a..b — m/default — commit $sha" \

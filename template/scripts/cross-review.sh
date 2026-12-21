@@ -372,7 +372,7 @@ PY
 
 # Delta mode: the fix commits <from>..<to> and what they answer. Writes the prompt. Sets range, label.
 # What goes in: the diff of the range (20 lines of context), its commit messages, the review reports under
-# docs/reviews/ that <from> holds and the trusted base does not, and the body and comments of the checked-out
+# docs/reviews/ that <to> holds and the trusted base does not, and the body and comments of the checked-out
 # branch's pull request (`gh pr view`, when gh works; otherwise the prompt says they are missing).
 build_delta() {
   local from="$1" to="$2" r f t name size rc
@@ -411,10 +411,11 @@ build_delta() {
     echo "cross-review: no changes in $range; nothing reviewed"
     exit 0
   fi
-  git diff --no-renames --name-only -z --diff-filter=AM "$TRUST_REF" "$f" -- docs/reviews >"$tmp/reports.z" || exit 1
+  # Through <to>: a report is saved after the review it records, so <from> rarely holds it.
+  git diff --no-renames --name-only -z --diff-filter=AM "$TRUST_REF" "$t" -- docs/reviews >"$tmp/reports.z" || exit 1
   while IFS= read -r -d '' name; do
     [[ "$name" == *.md ]] || continue
-    { printf '=== %s ===\n' "$name" && git show "$f:$name" && echo; } >>"$tmp/reports.txt" || exit 1
+    { printf '=== %s ===\n' "$name" && git show "$t:$name" && echo; } >>"$tmp/reports.txt" || exit 1
   done <"$tmp/reports.z"
   # The pull request, read-only and inside the budget; a gh that is missing, fails or hangs leaves pr.json empty.
   r=$(command -v gh 2>/dev/null)
@@ -423,6 +424,10 @@ build_delta() {
     run_limited "$(scaled 30)" "$PWD" /dev/null "$tmp/gh/out" "$tmp/gh/err" "$tmp/gh/argv.z"
     rc=$?
     if ((rc == 0)); then cp -- "$tmp/gh/out" "$tmp/pr.json" || exit 1; fi
+  fi
+  if [[ ! -s "$tmp/reports.txt" && ! -s "$tmp/pr.json" ]]; then
+    echo "cross-review: no earlier findings to re-check (no report under docs/reviews/ through $t, and no pull request); nothing sent" >&2
+    exit 2
   fi
   size=$(cat "$tmp/diff.txt" "$tmp/log.txt" "$tmp/reports.txt" "$tmp/pr.json" | wc -c | tr -d ' ')
   ((size > MAX_BYTES)) && {
@@ -761,8 +766,13 @@ if [[ -n "$changed" ]]; then
   exit 5
 fi
 
-tmp="$(mktemp -d)" || exit 1
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/cross-review.XXXXXX")" || exit 1 # TMPDIR on BSD as on GNU
 tmp="$(cd -P -- "$tmp" >/dev/null && pwd -P)" || exit 1 # absolute: a relative TMPDIR would break the cd steps
+if in_repo "$tmp"; then # a provider's empty directory under the change would load its CLAUDE.md, AGENTS.md or settings
+  rmdir -- "$tmp" 2>/dev/null
+  echo "cross-review: TMPDIR is inside the repository; set it outside (for example TMPDIR=/tmp) and run again" >&2
+  exit 2
+fi
 BG_PIDS=""
 # ptable: one "pid ppid" line per process. ps where it exists (macOS, most Linux); else /proc through python3,
 # so that slim images without procps (no ps, no pgrep) still find a provider's descendants.
