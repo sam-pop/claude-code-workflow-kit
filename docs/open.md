@@ -8,4 +8,4 @@ Format: `- **Oxx** (opened YYYY-MM-DD, decide by YYYY-MM-DD, owner) — the ques
 
 ## Engineering
 
-- **O1** (opened 2026-12-06, decide by 2027-01-08, owner) — after the two-week both-on-High comparison, does Antigravity complement Codex (keep fallback or both) or replace it (antigravity first, or codex off)? Evidence: `review-stats.sh` block rate and fixed findings per provider. Blocks: the kit's default `CROSS_REVIEW_ORDER`, and whether to pin agy's model.
+- **O1** (opened 2026-12-06, decide by 2027-01-08, owner) — after the two-week both-on-High comparison, does Antigravity complement Codex (keep fallback or both) or replace it (antigravity first, or codex off)? Evidence: `review-stats.sh` block rate and fixed findings per provider. Blocks: whether codex or antigravity comes first in the kit's default `CROSS_REVIEW_ORDER` (agy's model was decided on 2026-12-20, #40).

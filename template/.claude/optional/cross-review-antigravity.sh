@@ -5,9 +5,10 @@
 # moves it. The seat checks it against the base branch before it runs (docs/rollout.md, Extras,
 # Cross-review seat).
 #
-# The model is agy's default (reported as agy-default/high). The call, from an empty directory, with the prompt on
+# The model is the newest gemini-N-neon-high that `agy models` lists at run time (highest N, compared as numbers),
+# else the pinned AGY_FALLBACK_MODEL; never agy's own default. The call, from an empty directory, with the prompt on
 # stdin: agy --input-format stream-json --output-format stream-json --print-timeout <N>s --mode plan --sandbox
-# --effort high --settings '{"artifactReviewPolicy":"always-proceed","permissions":{"deny":[...]}}' -p= < stdin.jsonl.
+# --effort high --model <model> --settings '{"artifactReviewPolicy":"always-proceed","permissions":{"deny":[...]}}' -p= < stdin.jsonl.
 # stdin.jsonl is ONE line, {"event":"user","message":{"content":"<prompt>"}}, written from the prompt file by
 # python3, so the prompt is never in a process argument (another local account could read it with ps), in a
 # shell variable or in a command substitution. -p= must be attached and empty: a detached -p takes the next flag
@@ -20,7 +21,7 @@
 # (command, read_file, write_file, mcp, read_url; probed on 1.5.25, where `file` and `url` are rejected as
 # unknown). Never add an allow or ask rule here. Before each run `agy usage` (no model call, no repository
 # content) is read for a spent Gemini limit; a failed check never blocks the run.
-# Both agy calls (usage and the review) run with HOME=<out-dir>/home, a private directory inside the seat's
+# All three agy calls (usage, models and the review) run with HOME=<out-dir>/home, a private directory inside the seat's
 # temporary directory: agy then starts no MCP server and loads no plugin, hook or user setting of the real agy
 # home (a server that never connects hangs print mode), and its own state and conversation history end up in
 # that directory and are deleted with the run (checked on agy 1.5.25: nothing is written under the real ~/.gemini). Where $HOME/Library/Keychains exists (macOS: the login keychain is
@@ -66,6 +67,26 @@ if spent:
     reset, name = max(spent)
     print("exhausted=" + re.sub(r"[^ -~]", "?", name))
     print("exhausted_reset=" + reset)
+PY
+}
+
+AGY_FALLBACK_MODEL=gemini-4-neon-high
+
+# agy_newest_neon <models-output-file>: prints the newest gemini-N-neon-high named first on a line (N compared as
+# numbers, so 10 beats 4.5), or nothing.
+agy_newest_neon() {
+  python3 -I - "$1" <<'PY'
+import re, sys
+best = None
+for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
+    f = line.split()
+    m = re.fullmatch(r"gemini-(\d+(?:\.\d+)*)-neon-high", f[0]) if f else None
+    if m:
+        key = tuple(int(x) for x in m.group(1).split("."))
+        if best is None or key > best[0]:
+            best = (key, f[0])
+if best:
+    print(best[1])
 PY
 }
 
@@ -156,9 +177,9 @@ PY
 
 adapter_run() {
   local prompt=$1 empty=$2 out=$3 limit=$4 start=$SECONDS size bin rc rest ptimeout k v earliest="" spent="" spent_reset=""
-  local seen=0
+  local seen=0 model="" note=""
   put "$out" title Antigravity
-  put "$out" model agy-default
+  put "$out" model "$AGY_FALLBACK_MODEL"
   put "$out" effort high
   bin=$(find_cli agy) # an absolute path: CROSS_REVIEW_AGY_BIN, PATH, or the usual places a non-login PATH lacks
   if [[ -z "$bin" ]]; then
@@ -251,7 +272,18 @@ PY
     put "$out" reset "$spent_reset"
     return 0
   fi
-  ((seen)) || put "$out" note "usage unknown"
+  ((seen)) || note="usage unknown"
+  # The model, looked up now: agy's default is not what the seat pins (no model call, no repository content).
+  printf '%s\0' "$bin" models >"$out/models.argv.z"
+  if run_limited "$(scaled 15)" "$empty" /dev/null "$out/models.out" "$out/models.err" "$out/models.argv.z" "$out/env.z"; then
+    model=$(agy_newest_neon "$out/models.out")
+  fi
+  if [[ -z "$model" ]]; then
+    model=$AGY_FALLBACK_MODEL
+    note="${note:+$note; }model fallback: no Neon in agy models"
+  fi
+  put "$out" model "$model"
+  [[ -z "$note" ]] || put "$out" note "$note"
   rest=$((limit - (SECONDS - start)))
   if ((rest < $(scaled 60))); then
     put "$out" status unavailable
@@ -262,7 +294,7 @@ PY
   ptimeout=$((rest - $(scaled 45)))
   ((ptimeout < 1)) && ptimeout=1
   printf '%s\0' "$bin" --input-format stream-json --output-format stream-json --print-timeout "${ptimeout}s" --mode plan \
-    --sandbox --effort high \
+    --sandbox --effort high --model "$model" \
     --settings '{"artifactReviewPolicy":"always-proceed","permissions":{"deny":["command(*)","read_file(*)","write_file(*)","mcp(*)","read_url(*)"]}}' \
     -p= >"$out/argv.z"
   run_limited "$rest" "$empty" "$out/stdin.jsonl" "$out/stdout" "$out/stderr" "$out/argv.z" "$out/env.z"

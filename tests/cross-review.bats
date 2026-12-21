@@ -1008,7 +1008,7 @@ regex = '"'CUSTOM-SECRET-[0-9]+'"'
   STUB_CODEX_VERDICT=BLOCK run seat high
   assert_success
   assert_line --index 0 --regexp '^## Codex review: high origin/main\.\.worktree — gpt-6\.1-sol/high — commit [0-9a-f]{4,}$'
-  assert_line --index 1 "seat: fallback · order codex,antigravity · codex: reported · antigravity: not reached"
+  assert_line --index 1 "seat: fallback · order codex,antigravity,claude · codex: reported · antigravity: not reached · claude: off"
   assert_line "VERDICT: BLOCK"
   assert_equal "$(agy_calls)" 0
 }
@@ -1016,10 +1016,10 @@ regex = '"'CUSTOM-SECRET-[0-9]+'"'
 @test "fallback: codex out of quota hands the prompt over, then Antigravity reports with its own header" {
   both_on
   echo change >>src/app.txt
-  STUB_CODEX_RC=1 STUB_CODEX_ERR="You hit your usage limit. Try again in 2 hours." run seat high
+  STUB_CODEX_RC=1 STUB_CODEX_ERR="ERROR: You hit your usage limit. Try again in 2 hours." run seat high
   assert_success
-  assert_line --index 0 --regexp '^## Antigravity review: high origin/main\.\.worktree — agy-default/high — commit [0-9a-f]{4,}$'
-  assert_line --index 1 "seat: fallback · order codex,antigravity · codex: unavailable, prompt handed over (quota or rate limit; codex says: You hit your usage limit. Try again in 2 hours.) · antigravity: reported"
+  assert_line --index 0 --regexp '^## Antigravity review: high origin/main\.\.worktree — gemini-4-neon-high/high — commit [0-9a-f]{4,}$'
+  assert_line --index 1 "seat: fallback · order codex,antigravity,claude · codex: unavailable, prompt handed over (quota or rate limit; codex says: ERROR: You hit your usage limit. Try again in 2 hours.) · antigravity: reported · claude: off"
   assert_line "VERDICT: MERGE"
   assert_equal "$(codex_calls)" 1
 }
@@ -1074,7 +1074,7 @@ regex = '"'CUSTOM-SECRET-[0-9]+'"'
 @test "single: only the first provider runs; when it is unavailable the seat is owed and the second is never called" {
   both_on
   echo change >>src/app.txt
-  STUB_CODEX_RC=1 STUB_CODEX_ERR="rate limit hit" CROSS_REVIEW_MODE=single run seat high
+  STUB_CODEX_RC=1 STUB_CODEX_ERR="ERROR: rate limit hit" CROSS_REVIEW_MODE=single run seat high
   assert_failure 6
   assert_output --partial "- antigravity: not used (single)"
   assert_equal "$(agy_calls)" 0
@@ -1086,12 +1086,12 @@ regex = '"'CUSTOM-SECRET-[0-9]+'"'
   STUB_CODEX_VERDICT="NEEDS FIXES" STUB_AGY=block CROSS_REVIEW_MODE=both run seat high
   assert_success
   assert_line --index 0 --regexp '^## Cross review: high origin/main\.\.worktree — both — commit [0-9a-f]{4,}$'
-  assert_line --index 1 "seat: both · order codex,antigravity · codex: reported · antigravity: reported"
+  assert_line --index 1 "seat: both · order codex,antigravity,claude · codex: reported · antigravity: reported · claude: off"
   assert_output --partial $'## Seat verdict\ncodex: NEEDS FIXES · antigravity: BLOCK (the stricter counts)\nVERDICT: BLOCK'
   [[ "${lines[${#lines[@]} - 1]}" == "VERDICT: BLOCK" ]]
   assert_equal "$(grep -Ec '^## (Codex|Antigravity) review: ' <<<"$output")" 2
-  cmp "$STUB_LOG/agy.2.prompt" "$STUB_LOG/codex.1.prompt"
-  cmp "$STUB_LOG/agy.2.prompt" "$STUB_LOG/gitleaks.scanned" # what agy decoded from its stdin message is what gitleaks scanned
+  cmp "$STUB_LOG/agy.3.prompt" "$STUB_LOG/codex.1.prompt"
+  cmp "$STUB_LOG/agy.3.prompt" "$STUB_LOG/gitleaks.scanned" # what agy decoded from its stdin message is what gitleaks scanned
   cmp "$STUB_LOG/codex.1.prompt" "$STUB_LOG/gitleaks.scanned"
   assert_equal "$(grep -c '^argv:' "$STUB_LOG/gitleaks.log")" 1
 }
@@ -1111,10 +1111,10 @@ regex = '"'CUSTOM-SECRET-[0-9]+'"'
 @test "both: neither provider can review: exit 6 with both reasons in the owed record" {
   both_on
   echo change >>src/app.txt
-  STUB_CODEX_RC=1 STUB_CODEX_ERR="rate limit hit" STUB_AGY=quota CROSS_REVIEW_MODE=both run seat high
+  STUB_CODEX_RC=1 STUB_CODEX_ERR="ERROR: rate limit hit" STUB_AGY=quota CROSS_REVIEW_MODE=both run seat high
   assert_failure 6
   assert_line --index 0 --regexp '^## Cross review owed: high origin/main\.\.worktree — commit [0-9a-f]{4,}$'
-  assert_output --partial "- codex: unavailable, prompt handed over (quota or rate limit; codex says: rate limit hit)"
+  assert_output --partial "- codex: unavailable, prompt handed over (quota or rate limit; codex says: ERROR: rate limit hit)"
   assert_output --partial "- antigravity: unavailable, prompt handed over (quota or rate limit)"
 }
 
@@ -1157,21 +1157,21 @@ regex = '"'CUSTOM-SECRET-[0-9]+'"'
   assert_success
   assert_line --index 0 --regexp '^## Antigravity review: '
   assert_equal "$(codex_calls)" 0
-  assert_equal "$(agy_calls)" 2 # the usage check and the review
-  CROSS_REVIEW_ORDER=codex STUB_CODEX_RC=1 STUB_CODEX_ERR="rate limit hit" run seat high
+  assert_equal "$(agy_calls)" 3 # the usage check, the model lookup and the review
+  CROSS_REVIEW_ORDER=codex STUB_CODEX_RC=1 STUB_CODEX_ERR="ERROR: rate limit hit" run seat high
   assert_failure 6
-  assert_equal "$(agy_calls)" 2 # unchanged: agy is not in the order
+  assert_equal "$(agy_calls)" 3 # unchanged: agy is not in the order
   assert_output --partial "seat: fallback · order codex"
 }
 
 @test "owed: the earliest known reset comes from agy usage and the record is saved by commit (retry line names the command)" {
   both_on
   echo change >>src/app.txt
-  STUB_CODEX_RC=1 STUB_CODEX_ERR="rate limit hit" STUB_AGY_USAGE=five0 run seat high
+  STUB_CODEX_RC=1 STUB_CODEX_ERR="ERROR: rate limit hit" STUB_AGY_USAGE=five0 run seat high
   assert_failure 6
   sha=$(git rev-parse --short HEAD)
   assert_line --index 0 "## Cross review owed: high origin/main..worktree — commit $sha"
-  assert_line --index 1 "seat: fallback · order codex,antigravity"
+  assert_line --index 1 "seat: fallback · order codex,antigravity,claude"
   assert_line "- antigravity: unavailable (quota: Five Hour Limit Remaining 0%, resets 2026-12-06T18:12:03Z)"
   assert_line "earliest known reset: 2026-12-06T18:12:03Z"
   assert_line "retry: run the cross-reviewer again (scripts/cross-review.sh high origin/main) after that time."
@@ -1270,7 +1270,7 @@ regex = '"'CUSTOM-SECRET-[0-9]+'"'
   both_on
   echo change >>src/app.txt
   # codex fails after 3 s, so Antigravity has less than its cap left; the seat reports the seconds used when it starts a provider
-  STUB_CODEX_DELAY=3 STUB_CODEX_RC=1 STUB_CODEX_ERR="rate limit hit" CROSS_REVIEW_BUDGET=40 run seat high
+  STUB_CODEX_DELAY=3 STUB_CODEX_RC=1 STUB_CODEX_ERR="ERROR: rate limit hit" CROSS_REVIEW_BUDGET=40 run seat high
   assert_success
   used=$(sed -n 's/^cross-review: antigravity: \([0-9]*\) s used of 40 s$/\1/p' "$BATS_TEST_TMPDIR/seat.err")
   limit=$(sed -n 's/^cross-review: antigravity: limit \([0-9]*\) s$/\1/p' "$BATS_TEST_TMPDIR/seat.err")
@@ -1353,14 +1353,14 @@ regex = '"'CUSTOM-SECRET-[0-9]+'"'
   done
   [[ -e "$STUB_LOG/codex.child.pid" && -e "$STUB_LOG/agy.child.pid" ]]
   # the agy stub's parent is its runner: found by pid, never by a name pattern (another session may run one)
-  runner=$(ps -o ppid= -p "$(cat "$STUB_LOG/agy.2.pid")" | tr -d ' ')
+  runner=$(ps -o ppid= -p "$(cat "$STUB_LOG/agy.3.pid")" | tr -d ' ')
   [[ "$runner" =~ ^[0-9]+$ ]]
   kill -TERM "$runner"
   sleep 2
   # the seat is still in its codex call, so only the runner's own handler can have stopped agy
   kill -0 "$seat_pid"
   kill -0 "$(cat "$STUB_LOG/codex.child.pid")"
-  for f in "$STUB_LOG/agy.2.pid" "$STUB_LOG/agy.child.pid"; do
+  for f in "$STUB_LOG/agy.3.pid" "$STUB_LOG/agy.child.pid"; do
     run ! kill -0 "$(cat "$f")" 2>/dev/null
   done
   kill -TERM "$seat_pid"
