@@ -2,8 +2,9 @@
 # Review log stats for the monthly pass (metrics extra; docs/rollout.md, Extras). scripts/doctor.sh
 # runs this when it is at scripts/review-stats.sh. Counts saved reports in docs/reviews/: findings
 # fixed, dismissed and unmarked, incomplete reports and unverified quotes. Cross-review reports (Codex,
-# Antigravity, both in one `-cross` report; plan reviews with their provider), owed records and stuck
-# reports are counted on their own lines and never as Claude reviews:
+# Antigravity, the headless Claude seat, both in one `-cross` report; plan reviews with their provider), delta
+# re-checks (`-delta-r<n>`, no line of their own), owed records and stuck reports are counted on their own lines and
+# never as Claude reviewer-agent reviews:
 #   codex (30d): reports N fixed F dismissed X verdicts V[ block B (P%)]   (the same for antigravity)
 #   cross-review owed (30d): N open M   (open: no later report of the same commit and kind: a plan-owed record closes on
 #                                        a codex, antigravity or cross plan report, a high, diff or release one on a non-plan report)
@@ -19,13 +20,13 @@ cross=()
 stuck=()
 for f in docs/reviews/*-*.md; do
   case "$f" in
-    *-codex.md | *-codex-plan.md | *-antigravity.md | *-antigravity-plan.md | *-cross.md | *-cross-plan.md | *-owed.md) cross+=("$f") ;;
+    *-codex.md | *-codex-plan.md | *-antigravity.md | *-antigravity-plan.md | *-claude.md | *-claude-plan.md | *-cross.md | *-cross-plan.md | *-owed.md | *-delta-r[0-9]*.md) cross+=("$f") ;;
     *-stuck.md) stuck+=("$f") ;;
     *) reviews+=("$f") ;;
   esac
 done
 if ((${#reviews[@]})); then
-  recent=$(find docs/reviews -name '*-*.md' ! -name '*-codex.md' ! -name '*-codex-plan.md' ! -name '*-antigravity.md' ! -name '*-antigravity-plan.md' ! -name '*-cross.md' ! -name '*-cross-plan.md' ! -name '*-owed.md' ! -name '*-stuck.md' -mtime -30 | wc -l | tr -d ' ')
+  recent=$(find docs/reviews -name '*-*.md' ! -name '*-codex.md' ! -name '*-codex-plan.md' ! -name '*-antigravity.md' ! -name '*-antigravity-plan.md' ! -name '*-claude.md' ! -name '*-claude-plan.md' ! -name '*-delta-r[0-9]*.md' ! -name '*-cross.md' ! -name '*-cross-plan.md' ! -name '*-owed.md' ! -name '*-stuck.md' -mtime -30 | wc -l | tr -d ' ')
   unmarked=$(cat "${reviews[@]}" | grep -cE '^- \[ \] \[[0-9]+\]')
   fixed=$(cat "${reviews[@]}" | grep -E '^- \[x\]' | grep -vc 'dismissed:')
   dismissed=$(cat "${reviews[@]}" | grep -c 'dismissed:')
@@ -42,10 +43,10 @@ import os, re, time
 DIR = "docs/reviews"
 NOW = time.time()
 VERDICT = re.compile(r"^VERDICT: (MERGE|NEEDS FIXES|BLOCK)\s*$")
-OWED_DIFF = re.compile(r"^## Cross review owed: (high|diff|release) \S+\.\.\S+ ")
-BLOCK = re.compile(r"^## (Codex|Antigravity) (plan )?review:")
-NAME = re.compile(r"^\d{4}-\d\d-\d\d-\d{6}-([0-9a-f]{4,64}|nogit)(?:-\d+)?-([a-z-]+)\.md$")
-PROVIDERS = ("codex", "antigravity")
+OWED_DIFF = re.compile(r"^## Cross review owed: (high|diff|release|delta) \S+\.\.\S+ ")
+BLOCK = re.compile(r"^## (Codex|Antigravity|Claude) (plan )?review:")
+NAME = re.compile(r"^\d{4}-\d\d-\d\d-\d{6}-([0-9a-f]{4,64}|nogit)(?:-\d+)?-([a-z0-9-]+)\.md$")
+PROVIDERS = ("codex", "antigravity", "claude")
 seen = {p: False for p in PROVIDERS}
 stat = {p: [0, 0, 0, 0, 0] for p in PROVIDERS}  # reports, fixed, dismissed, verdicts, blocks
 
@@ -96,7 +97,7 @@ for n in names:
         # the kind is in the record's own header: a diff label is "<high|diff|release> <range>", a plan's is its file
         diff = bool(OWED_DIFF.match(lines[0])) if lines else False
         owed.append((n, m.group(1), diff))
-    if m and n.endswith(("-codex.md", "-antigravity.md", "-cross.md", "-codex-plan.md", "-antigravity-plan.md", "-cross-plan.md")):
+    if m and (n.endswith(tuple("-%s%s.md" % (p, s) for p in PROVIDERS + ("cross",) for s in ("", "-plan"))) or "-delta-r" in n):
         closers.append((n, m.group(1), not plan))
 for p in PROVIDERS:
     if seen[p]:

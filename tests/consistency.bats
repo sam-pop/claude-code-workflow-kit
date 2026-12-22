@@ -400,7 +400,13 @@ sys.exit(0 if any("scripts/session-drift-hook.sh" in h["command"] and h["timeout
 @test "rollout.md routes review seats by risk tier and Q3's one exception to never passing model" {
   grep -q '^### Review seats$' template/docs/rollout.md
   grep -q 'scripts/cross-review.sh diff' template/docs/rollout.md
+  # Low (the owner's decision, 2026-12-19): the routing rule itself, not only the command.
+  grep -qF '| Low | ONE review, by Codex (`scripts/cross-review.sh diff <base>`); the next seat runs only when Codex is out of quota or fails.' template/docs/rollout.md
   grep -q 'model: "fable"' template/docs/rollout.md
+}
+
+@test "rollout.md: a delta without gh or a pull request goes on only with a review report, else exit 2" {
+  grep -qF 'without gh, or with no pull request, the prompt says so and the run goes on only when `<to>` holds a review report under `docs/reviews/`; with none there, nothing is sent and it exits 2' template/docs/rollout.md
 }
 
 @test "template/ names no project, client, tool prefix or Orca" {

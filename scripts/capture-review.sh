@@ -5,10 +5,12 @@
 #   handback  PostToolUse hook on SubagentHandback; report is in tool_input.message
 # Saved by the first line: "## Review:" -> review, "## Security audit:" -> security,
 # "## Codex review:" -> codex, "## Codex plan review:" -> codex-plan, "## Antigravity review:" ->
-# antigravity, "## Antigravity plan review:" -> antigravity-plan, "## Cross review:" -> cross (both
+# antigravity, "## Antigravity plan review:" -> antigravity-plan, "## Claude review:" -> claude and "## Claude plan
+# review:" -> claude-plan (the headless Claude seat), "## Cross review:" -> cross (both
 # providers in one report), "## Cross plan review:" -> cross-plan, "## Cross review owed:" -> owed (no
 # provider could review; filed under the commit it names; the plan kinds and owed are never verified: no
-# code to check quotes against), "## STUCK:" -> stuck (a writer that hit a stop rule). Anything else
+# code to check quotes against), "## <Codex|Antigravity|Claude|Cross> delta review:" -> delta (a re-check of fix
+# commits, never verified: its lines answer earlier findings), "## STUCK:" -> stuck (a writer that hit a stop rule). Anything else
 # is ignored, so a normal writer report or a handback from any other agent is never saved.
 # When the verify-review extra is on (scripts/verify-review.sh exists), review, codex, antigravity and
 # cross reports are then checked by it, and its `### Verification`
@@ -35,7 +37,8 @@
 # (printable ASCII only, other characters shown as ?, at most 300 characters). Only the tokens ending
 # the first line are read; <sha> is 4 to 64 hex digits.
 # Files: docs/reviews/<date>-<time>-<sha>-<kind>.md; a second report in the same second gets -2, -3, …
-# before the kind, and an existing file is never overwritten.
+# before the kind, and an existing file is never overwritten. A delta carries its round instead:
+# <date>-<time>-<sha>-delta-r<n>.md, n one more than the delta reports of that commit already there.
 # Usage: capture-review.sh <stop|handback> with the hook JSON on stdin; CLAUDE_PROJECT_DIR is the repo.
 # Always exits 0: capture never blocks the work.
 cd "${CLAUDE_PROJECT_DIR:-$(dirname "$0")/..}" || exit 0
@@ -63,12 +66,18 @@ elif t.startswith("## Antigravity review:"):
     kind = "antigravity"
 elif t.startswith("## Antigravity plan review:"):
     kind = "antigravity-plan"
+elif t.startswith("## Claude review:"):
+    kind = "claude"
+elif t.startswith("## Claude plan review:"):
+    kind = "claude-plan"
 elif t.startswith("## Cross review owed:"):
     kind = "owed"
 elif t.startswith("## Cross review:"):
     kind = "cross"
 elif t.startswith("## Cross plan review:"):
     kind = "cross-plan"
+elif re.match(r"## (Codex|Antigravity|Claude|Cross) delta review:", t):
+    kind = "delta"
 elif t.startswith("## STUCK:"):
     kind = "stuck"
 else:
@@ -120,8 +129,14 @@ def save(root, follow):  # returns (fd, "docs/reviews/<name>") for a new file, o
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
     stem = "%s-%s" % (datetime.datetime.now().strftime("%Y-%m-%d-%H%M%S"), sha)
     names = ["%s%s-%s.md" % (stem, "" if n == 1 else "-%d" % n, kind) for n in range(1, 100)]
+    def rounds(listing):  # delta names: the next round of this commit, upwards; earlier rounds are never reused
+        done = [int(m.group(1)) for m in (re.search(r"-%s-delta-r([0-9]+)\.md$" % re.escape(sha), x) for x in listing) if m]
+        start = max(done, default=0) + 1
+        return ["%s-delta-r%d.md" % (stem, n) for n in range(start, start + 99)]
     if follow:
         os.makedirs(os.path.join(root, "docs", "reviews"), exist_ok=True)
+        if kind == "delta":
+            names = rounds(os.listdir(os.path.join(root, "docs", "reviews")))
         for name in names:
             try:
                 return os.open(os.path.join(root, "docs", "reviews", name), flags, 0o666), "docs/reviews/" + name
@@ -138,6 +153,8 @@ def save(root, follow):  # returns (fd, "docs/reviews/<name>") for a new file, o
             except FileExistsError:
                 pass
             fds.append(os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fds[-1]))
+        if kind == "delta":
+            names = rounds(os.listdir(fds[-1]))
         for name in names:
             try:
                 return os.open(name, flags, 0o666, dir_fd=fds[-1]), "docs/reviews/" + name
@@ -174,7 +191,7 @@ if out is None:
 os.write(out, data)
 shown = path if target == lead else safe(os.path.join(target, path))
 msg = "" if target == lead and not note else "%sReport saved to %s" % (note, shown)
-if kind in ("review", "codex", "antigravity", "cross") and os.path.isfile("scripts/verify-review.sh"):
+if kind in ("review", "codex", "antigravity", "claude", "cross") and os.path.isfile("scripts/verify-review.sh"):
     why = None
     if target != lead:
         why = "other worktree"

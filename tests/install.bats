@@ -229,11 +229,11 @@ kit_version() { sed -n 's/^## \[\([0-9.]*\)\].*/\1/p' "$KIT/CHANGELOG.md" | head
   assert_line --regexp '^retired: +scripts/codex-review\.sh '
   [[ "$(grep -c '^retired:' <<<"$output")" == 4 ]]
   refute_line --regexp '^new: +\.claude/optional/codex-reviewer.md'
-  # 1.5 to 1.9 add exactly these files: verify-review, the antigravity adapter and the roadmap module arrive
+  # 1.5 to 1.9 add exactly these files: verify-review, the antigravity and claude adapters and the roadmap module arrive
   # off, metrics on and the codex adapter on (the repo had the codex relay on); the retired stop-warning and
   # stuck detector are not offered.
   assert_equal "$(grep -E '^new: ' <<<"$output" | awk '{print $2}' | sort | tr '\n' ' ')" \
-    ".claude/agents/cross-reviewer.md .claude/optional/cross-review-antigravity.sh .claude/optional/roadmap/README.md .claude/optional/roadmap/cleanup.sh .claude/optional/roadmap/extract-prompt.md .claude/optional/roadmap/merge-when-green.sh .claude/optional/roadmap/release-prod-checks.sh .claude/optional/roadmap/roadmap.py .claude/optional/roadmap/roadmap.sh .claude/optional/roadmap/templates/ROADMAP.md .claude/optional/roadmap/templates/RULES.md .claude/optional/roadmap/templates/project.config.yml .claude/optional/roadmap/templates/pull_request_template.md .claude/optional/verify-review.sh .github/dependabot.yml AGENTS.md scripts/cross-review-codex.sh scripts/cross-review.sh scripts/extras.sh scripts/review-stats.sh scripts/session-drift-hook.sh "
+    ".claude/agents/cross-reviewer.md .claude/optional/cross-review-antigravity.sh .claude/optional/cross-review-claude.sh .claude/optional/roadmap/README.md .claude/optional/roadmap/cleanup.sh .claude/optional/roadmap/extract-prompt.md .claude/optional/roadmap/merge-when-green.sh .claude/optional/roadmap/release-prod-checks.sh .claude/optional/roadmap/roadmap.py .claude/optional/roadmap/roadmap.sh .claude/optional/roadmap/templates/ROADMAP.md .claude/optional/roadmap/templates/RULES.md .claude/optional/roadmap/templates/project.config.yml .claude/optional/roadmap/templates/pull_request_template.md .claude/optional/verify-review.sh .github/dependabot.yml AGENTS.md scripts/cross-review-codex.sh scripts/cross-review.sh scripts/extras.sh scripts/review-stats.sh scripts/session-drift-hook.sh "
   [[ ! -e "$TARGET/scripts/stuck-detect.sh" && ! -e "$TARGET/.claude/optional/stuck-detect.sh" ]]
   assert_line --regexp '^(current|replaced): +scripts/set-models\.sh$'
   assert_line --regexp '\.claude/agents/codex-reviewer\.md'

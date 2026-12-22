@@ -39,6 +39,8 @@ for a in open(sys.argv[1], "rb").read().split(b"\0")[:-1]:
   run agy_args 1
   assert_output "usage"
   run agy_args 2
+  assert_output "models"
+  run agy_args 3
   assert_line --index 0 "--input-format"
   assert_line --index 1 "stream-json"
   assert_line --index 2 "--output-format"
@@ -50,32 +52,34 @@ for a in open(sys.argv[1], "rb").read().split(b"\0")[:-1]:
   assert_line --index 8 "--sandbox"
   assert_line --index 9 "--effort"
   assert_line --index 10 "high"
-  assert_line --index 11 "--settings"
-  assert_line --index 12 '{"artifactReviewPolicy":"always-proceed","permissions":{"deny":["command(*)","read_file(*)","write_file(*)","mcp(*)","read_url(*)"]}}'
-  assert_line --index 13 "-p="
-  assert_equal "${#lines[@]}" 14
+  assert_line --index 11 "--model"
+  assert_line --index 12 "gemini-4-neon-high"
+  assert_line --index 13 "--settings"
+  assert_line --index 14 '{"artifactReviewPolicy":"always-proceed","permissions":{"deny":["command(*)","read_file(*)","write_file(*)","mcp(*)","read_url(*)"]}}'
+  assert_line --index 15 "-p="
+  assert_equal "${#lines[@]}" 16
   refute_output --partial '"allow"'
   refute_output --partial '"ask"'
   # the prompt is on stdin and in no argument: neither the opening line nor a line of the diff is in argv
-  run grep -c -a -e 'independent second-opinion reviewer' -e '+change' -e 'BEGIN DIFF' "$STUB_LOG/agy.2.argv0"
+  run grep -c -a -e 'independent second-opinion reviewer' -e '+change' -e 'BEGIN DIFF' "$STUB_LOG/agy.3.argv0"
   assert_output 0
-  grep -q 'independent second-opinion reviewer' "$STUB_LOG/agy.2.stdin"
+  grep -q 'independent second-opinion reviewer' "$STUB_LOG/agy.3.stdin"
 }
 
 @test "agy starts in an empty directory outside the repository, and gets the scanned prompt, byte for byte, as the content of one stream-json message on stdin (guarantee 2)" {
   run seat high
   assert_success
-  for n in 1 2; do
+  for n in 1 2 3; do
     [[ "$(cat "$STUB_LOG/agy.$n.cwd")" != "$(pwd -P)" ]]
     assert_equal "$(cat "$STUB_LOG/agy.$n.ls")" "."
   done
   [[ ! -s "$STUB_LOG/agy.1.stdin" ]]
-  assert_equal "$(wc -l <"$STUB_LOG/agy.2.stdin" | tr -d ' ')" 1
+  assert_equal "$(wc -l <"$STUB_LOG/agy.3.stdin" | tr -d ' ')" 1
   # what agy decoded from stdin is the file gitleaks scanned
-  cmp "$STUB_LOG/agy.2.prompt" "$STUB_LOG/gitleaks.scanned"
-  head -c 60 "$STUB_LOG/agy.2.prompt" | grep -q "You are an independent second-opinion reviewer"
-  grep -q '^+change$' "$STUB_LOG/agy.2.prompt"
-  [[ "$(tail -n 1 "$STUB_LOG/agy.2.prompt")" == "=== END DIFF ===" ]]
+  cmp "$STUB_LOG/agy.3.prompt" "$STUB_LOG/gitleaks.scanned"
+  head -c 60 "$STUB_LOG/agy.3.prompt" | grep -q "You are an independent second-opinion reviewer"
+  grep -q '^+change$' "$STUB_LOG/agy.3.prompt"
+  [[ "$(tail -n 1 "$STUB_LOG/agy.3.prompt")" == "=== END DIFF ===" ]]
   assert_equal "$(grep -c '^argv:' "$STUB_LOG/gitleaks.log")" 1
 }
 
@@ -104,7 +108,7 @@ for a in open(sys.argv[1], "rb").read().split(b"\0")[:-1]:
   run seat high
   assert_success
   h1=$(cat "$STUB_LOG/agy.1.home")
-  h2=$(cat "$STUB_LOG/agy.2.home")
+  h2=$(cat "$STUB_LOG/agy.3.home")
   assert_equal "$h1" "$h2"
   [[ "$h1" == */out/antigravity/home ]]
   [[ "$h1" != "$HOME" && "$h1" != "$HOME"/* && "$h1" != "$BATS_TEST_TMPDIR"/* ]]
@@ -116,7 +120,7 @@ for a in open(sys.argv[1], "rb").read().split(b"\0")[:-1]:
   : >"$HOME/Library/Keychains/login.keychain-db"
   run seat high
   assert_success
-  for n in 1 2; do
+  for n in 1 2 3; do
     assert_equal "$(cat "$STUB_LOG/agy.$n.keychains")" "$HOME/Library/Keychains"
     assert_equal "$(cat "$STUB_LOG/agy.$n.homels")" $'.\n./Library\n./Library/Keychains'
   done
@@ -124,7 +128,7 @@ for a in open(sys.argv[1], "rb").read().split(b"\0")[:-1]:
   rm -rf "$HOME/Library" "$STUB_LOG"/agy.*
   run seat high
   assert_success
-  for n in 1 2; do
+  for n in 1 2 3; do
     [[ ! -s "$STUB_LOG/agy.$n.keychains" ]]
     assert_equal "$(cat "$STUB_LOG/agy.$n.homels")" "."
   done
@@ -136,13 +140,13 @@ for a in open(sys.argv[1], "rb").read().split(b"\0")[:-1]:
   ln -s "$REPO_ROOT/tests/stubs/agy" "$HOME/.local/bin/agy"
   run seat high
   assert_success
-  assert_equal "$(agy_calls)" 2
+  assert_equal "$(agy_calls)" 3 # usage, models and the review
   rm -f "$STUB_LOG"/agy.*
   ln -s "$REPO_ROOT/tests/stubs/agy" "$BATS_TEST_TMPDIR/elsewhere/agy"
   rm "$HOME/.local/bin/agy"
   CROSS_REVIEW_AGY_BIN="$BATS_TEST_TMPDIR/elsewhere/agy" run seat high
   assert_success
-  assert_equal "$(agy_calls)" 2
+  assert_equal "$(agy_calls)" 3 # usage, models and the review
 }
 
 @test "CROSS_REVIEW_AGY_BIN that is relative, missing or inside the repository exits 2 and nothing is sent" {
@@ -174,8 +178,8 @@ for a in open(sys.argv[1], "rb").read().split(b"\0")[:-1]:
 @test "a response is relayed under the Antigravity header with its verdict" {
   run seat high
   assert_success
-  assert_line --index 0 --regexp '^## Antigravity review: high origin/main\.\.worktree — agy-default/high — commit [0-9a-f]{4,}$'
-  assert_line --index 1 "seat: fallback · order codex,antigravity · codex: off · antigravity: reported"
+  assert_line --index 0 --regexp '^## Antigravity review: high origin/main\.\.worktree — gemini-4-neon-high/high — commit [0-9a-f]{4,}$'
+  assert_line --index 1 "seat: fallback · order codex,antigravity,claude · codex: off · antigravity: reported · claude: off"
   assert_line "stub agy report"
   [[ "${lines[${#lines[@]} - 1]}" == "VERDICT: MERGE" ]]
 }
@@ -270,8 +274,8 @@ for a in open(sys.argv[1], "rb").read().split(b"\0")[:-1]:
   run seat high
   assert_success
   assert_line --index 0 --regexp '^## Antigravity review: '
-  [[ $(wc -c <"$STUB_LOG/agy.2.prompt") -gt 150000 && $(wc -c <"$STUB_LOG/agy.2.prompt") -lt 180000 ]]
-  cmp "$STUB_LOG/agy.2.prompt" "$STUB_LOG/gitleaks.scanned"
+  [[ $(wc -c <"$STUB_LOG/agy.3.prompt") -gt 150000 && $(wc -c <"$STUB_LOG/agy.3.prompt") -lt 180000 ]]
+  cmp "$STUB_LOG/agy.3.prompt" "$STUB_LOG/gitleaks.scanned"
 }
 
 @test "a prompt whose stream-json line is over 180000 bytes is not handed to agy (it truncates longer input): unavailable, not handed over, agy is not called at all, and codex still reviews in fallback" {
@@ -310,7 +314,7 @@ for a in open(sys.argv[1], "rb").read().split(b"\0")[:-1]:
   printf 'caf\351\n' >src/latin1.txt
   run seat high
   assert_success
-  python3 -I -c 'import sys; t = open(sys.argv[1], "rb").read().decode("utf-8"); sys.exit(0 if "caf\ufffd" in t else 1)' "$STUB_LOG/agy.2.prompt"
+  python3 -I -c 'import sys; t = open(sys.argv[1], "rb").read().decode("utf-8"); sys.exit(0 if "caf\ufffd" in t else 1)' "$STUB_LOG/agy.3.prompt"
 }
 
 @test "an adapter given a prompt that is not valid UTF-8 reports unavailable, not handed over, and never calls agy" {
@@ -435,7 +439,7 @@ run_adapter() {
   ((SECONDS - start < 17))
   sleep 1
   run ! kill -0 "$(cat "$STUB_LOG/agy.child.pid")" 2>/dev/null
-  run ! kill -0 "$(cat "$STUB_LOG/agy.2.pid")" 2>/dev/null
+  run ! kill -0 "$(cat "$STUB_LOG/agy.3.pid")" 2>/dev/null
 }
 
 # Run the seat in the background, wait for the file $1 (the stub is hanging), send TERM and leave the exit status in
@@ -501,19 +505,19 @@ only_seat_lines() {
   [[ $term_rc -eq 143 ]] || fail "the seat exited $term_rc, not 143"
   sleep 3
   only_seat_lines
-  for f in "$STUB_LOG/agy.2.pid" "$STUB_LOG/agy.child.pid"; do
+  for f in "$STUB_LOG/agy.3.pid" "$STUB_LOG/agy.child.pid"; do
     run ! kill -0 "$(cat "$f")" 2>/dev/null
   done
-  [[ ! -e "$(cat "$STUB_LOG/agy.2.home")" ]]
+  [[ ! -e "$(cat "$STUB_LOG/agy.3.home")" ]]
 }
 
 @test "a plan review sends only the plan text and is headed as a plan review" {
   printf '# Blueprint\nStep 1: add a cache.\n' >plan.md
   run seat plan plan.md
   assert_success
-  assert_line --index 0 "## Antigravity plan review: plan.md — agy-default/high"
-  grep -q "Step 1: add a cache." "$STUB_LOG/agy.2.prompt"
-  grep -q "=== BEGIN PLAN ===" "$STUB_LOG/agy.2.prompt"
-  run grep -c 'diff --git' "$STUB_LOG/agy.2.prompt"
+  assert_line --index 0 "## Antigravity plan review: plan.md — gemini-4-neon-high/high"
+  grep -q "Step 1: add a cache." "$STUB_LOG/agy.3.prompt"
+  grep -q "=== BEGIN PLAN ===" "$STUB_LOG/agy.3.prompt"
+  run grep -c 'diff --git' "$STUB_LOG/agy.3.prompt"
   assert_output 0
 }

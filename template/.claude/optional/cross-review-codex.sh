@@ -20,7 +20,7 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
 fi
 
 adapter_run() {
-  local prompt=$1 empty=$2 out=$3 limit=$4 rc last bin
+  local prompt=$1 empty=$2 out=$3 limit=$4 rc last limitline bin
   put "$out" title Codex
   put "$out" model gpt-6.1-sol
   put "$out" effort high
@@ -43,12 +43,15 @@ adapter_run() {
   fi
   put "$out" handed yes
   last=$(grep -v '^[[:space:]]*$' "$out/stderr" 2>/dev/null | tail -n 1 | cut -c1-80)
+  # A limit is only the CLI's own error line (`ERROR: You've hit your usage limit. …`): stderr also carries the
+  # model's text, and a review that mentions usage limits is no limit.
+  limitline=$(grep -Ei '^ERROR: .*(usage limit|rate limit|too many requests|429|quota)' "$out/stderr" 2>/dev/null | tail -n 1 | cut -c1-80)
   if ((rc == 124)); then
     put "$out" status unavailable
     put "$out" reason "timed out after $limit s"
-  elif ((rc != 0)) && grep -Eiq 'usage limit|rate limit|too many requests|429|quota' "$out/stderr" 2>/dev/null; then
+  elif ((rc != 0)) && [[ -n "$limitline" ]]; then
     put "$out" status unavailable
-    put "$out" reason "quota or rate limit; codex says: $last"
+    put "$out" reason "quota or rate limit; codex says: $limitline"
   elif ((rc != 0)) && grep -Eiq 'not logged in|log ?in|unauthori[sz]ed|401|authenticat' "$out/stderr" 2>/dev/null; then
     put "$out" status unavailable
     put "$out" reason "not signed in (\`codex login\`)"

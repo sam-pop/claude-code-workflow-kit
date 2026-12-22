@@ -11,6 +11,7 @@
 #                            (its pid in codex.leftover.pid) when the main process exits 0
 #   STUB_CODEX_VERDICT=<v>   last line of a review report (not a plan review): MERGE (default), BLOCK,
 #                            "NEEDS FIXES", none (no verdict line) or bold (**VERDICT: BLOCK**)
+#   STUB_CODEX_DELTA_TEXT=<t> the whole report of a delta review (a prompt with a FIX DIFF); default `delta: fixed`
 log="${STUB_LOG:-/tmp}/codex"
 n=1
 while [[ -e "$log.$n.argv" ]]; do n=$((n + 1)); done
@@ -55,6 +56,10 @@ fi
 if [[ -n "${STUB_CODEX_LEAVE:-}" ]]; then
   sleep "$STUB_CODEX_LEAVE" >/dev/null 2>&1 &
   echo $! >"$log.leftover.pid"
+fi
+if grep -q '^=== BEGIN FIX DIFF ===$' "$log.$n.prompt"; then
+  printf '%s\n' "${STUB_CODEX_DELTA_TEXT:-delta: fixed}" >"$out"
+  exit 0
 fi
 printf '### Summary\nstub report from %s\n' "$model" >"$out"
 if ! grep -q '^=== BEGIN PLAN ===$' "$log.$n.prompt"; then

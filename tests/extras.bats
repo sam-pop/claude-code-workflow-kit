@@ -16,6 +16,7 @@ setup() {
   assert_success
   assert_output "codex: off
 antigravity: off
+claude: off
 profiles: off
 verify-review: off
 metrics: off
@@ -219,6 +220,7 @@ PY2
   assert_success
   assert_output "codex: off
 antigravity: off
+claude: off
 profiles: off
 verify-review: off
 metrics: off
@@ -238,7 +240,7 @@ roadmap: off"
 
 @test "on and off leave .claude/settings.json byte-identical for every extra" {
   cp .claude/settings.json "$BATS_TEST_TMPDIR/before"
-  for x in codex antigravity profiles verify-review metrics roadmap; do
+  for x in codex antigravity claude profiles verify-review metrics roadmap; do
     bash scripts/extras.sh on "$x" >/dev/null
     bash scripts/extras.sh off "$x" >/dev/null
   done

@@ -10,6 +10,8 @@
 # that never connects); with another HOME it runs normally. It refuses settings keys it does not know (and any permissions allow or ask).
 #   `agy usage`, STUB_AGY_USAGE: ok (default) | five0 | weekly0 | auth | garbage | sleep (hang, child pid in
 #                                agy.usage.child.pid)
+#   `agy models`, STUB_AGY_MODELS: the listing to print (default: gemini-3-neon-high and gemini-4-neon-high, one per
+#                line, each with a tab and a name) or fail (exit 1, nothing on stdout)
 #   main run,   STUB_AGY: ok (default) | block | needsfixes | noverdict | noresult (step_updates, no result event) | tworesults (a wrong
 #                         first result event, then the right one) |
 #                         denied | auth | quota | hung | slow | usage-error | garbage (not JSON) | sleep (hang, child
@@ -55,6 +57,18 @@ if [[ "${1:-}" == usage ]]; then
   esac
   exit 0
 fi
+if [[ "${1:-}" == models ]]; then
+  echo models >"$log.$n.kind"
+  case "${STUB_AGY_MODELS:-}" in
+    fail)
+      echo "models unavailable" >&2
+      exit 1
+      ;;
+    "") printf 'gemini-3-neon-high\tGemini 3 Neon (high)\ngemini-4-neon-high\tGemini 4 Neon (high)\n' ;;
+    *) printf '%s\n' "$STUB_AGY_MODELS" ;;
+  esac
+  exit 0
+fi
 echo main >"$log.$n.kind"
 # The main run reads the prompt on stdin as ONE stream-json line, {"event":"user","message":{"content":"<text>"}},
 # with `--input-format stream-json` and an empty attached `-p=`; a detached -p takes the next flag as its value
@@ -88,7 +102,7 @@ while [[ $# -gt 0 ]]; do
       }
       have_out=1
       ;;
-    --print-timeout | --mode | --effort)
+    --print-timeout | --mode | --effort | --model)
       shift
       ;;
     --settings)
@@ -158,7 +172,9 @@ ok_json() { # response text (JSON-escaped)
   emit "$(printf '{"conversation_id":"c1","status":"SUCCESS","response":"%s","error":"","num_turns":1,"usage":{"total_tokens":1234},"denied_actions":[]}' "$1")"
 }
 case "${STUB_AGY:-ok}" in
-  ok) ok_json '### Summary\nstub agy report\nVERDICT: MERGE' ;;
+  ok)
+    if grep -q '^=== BEGIN FIX DIFF ===$' "$log.$n.prompt"; then ok_json 'delta: fixed\nF1 — fixed — stub'; else ok_json '### Summary\nstub agy report\nVERDICT: MERGE'; fi
+    ;;
   block) ok_json '### Summary\nstub agy report\nVERDICT: BLOCK' ;;
   needsfixes) ok_json '### Summary\nstub agy report\nVERDICT: NEEDS FIXES' ;;
   noverdict) ok_json '### Summary\nstub agy report' ;;
