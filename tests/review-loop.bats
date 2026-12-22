@@ -157,6 +157,54 @@ mk_delta() {
   assert_equal "$(codex_calls)" 0
 }
 
+# gh_pr <body> [<comment>]: the stub gh answers with a pull request that holds these texts.
+gh_pr() {
+  python3 -I -c 'import json,sys
+print(json.dumps({"number":7,"body":sys.argv[1],"comments":[{"author":{"login":"rev"},"body":c} for c in sys.argv[2:]]}))' "$@" >"$BATS_TEST_TMPDIR/pr.json"
+  printf '#!/usr/bin/env bash\ncat "%s"\n' "$BATS_TEST_TMPDIR/pr.json" >"$BATS_TEST_TMPDIR/stubs/gh"
+}
+# A feature commit and a fix commit, with no report; FROM is the reviewed commit.
+mk_bare_delta() {
+  git checkout -q -b feat
+  printf 'FEATURE-LINE\n' >src/feature.txt
+  git add -A && git commit -qm "feature"
+  FROM=$(git rev-parse --short HEAD)
+  printf 'FIX-LINE\n' >src/fix.txt
+  git add -A && git commit -qm "fix"
+}
+
+@test "delta: a pull request that records no findings is no source: exit 2, nothing sent" {
+  mk_bare_delta
+  tpl=$(cat "$KIT/template/.claude/optional/roadmap/templates/pull_request_template.md")
+  for body in "" "Adds a feature" $'## Review record\n\n## Notes\nx' "$tpl" "${tpl//$'\n'/$'\r\n'}"; do
+    gh_pr "$body" "looks nice"
+    run seat delta "$FROM" HEAD
+    assert_failure 2
+    grep -q 'no earlier findings' "$BATS_TEST_TMPDIR/seat.err"
+  done
+  assert_equal "$(codex_calls)" 0
+}
+
+@test "delta: a filled Review record, or a review report in a comment, is a source" {
+  mk_bare_delta
+  gh_pr $'Adds a feature\r\n\r\n## Review record\r\n\r\n- F1 [Important] src/feature.txt:1 open'
+  run seat delta "$FROM" HEAD
+  assert_success
+  gh_pr "Adds a feature" $'## Codex review: high a..b — commit abc1234\n\n### Standards\n- F1 open'
+  run seat delta "$FROM" HEAD
+  assert_success
+}
+
+@test "delta: an owed record or the reviews README on the branch is no source: exit 2, nothing sent" {
+  mk_bare_delta
+  printf '## Cross review owed: high a..b — commit abc1234\n- codex: unavailable\n' >docs/reviews/2026-12-20-120000-abc1234-owed.md
+  echo "more" >>docs/reviews/README.md
+  git add -A && git commit -qm "records"
+  STUB_GH_DOWN=1 run seat delta "$FROM" HEAD
+  assert_failure 2
+  assert_equal "$(codex_calls)" 0
+}
+
 @test "a TMPDIR inside the repository is refused: a provider's empty directory must not sit under the change" {
   mkdir -p .tmp
   printf 'x\n' >>src/app.txt

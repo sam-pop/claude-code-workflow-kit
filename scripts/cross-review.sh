@@ -425,10 +425,34 @@ build_delta() {
     rc=$?
     if ((rc == 0)); then cp -- "$tmp/gh/out" "$tmp/pr.json" || exit 1; fi
   fi
-  if [[ ! -s "$tmp/reports.txt" && ! -s "$tmp/pr.json" ]]; then
-    echo "cross-review: no earlier findings to re-check (no report under docs/reviews/ through $t, and no pull request); nothing sent" >&2
+  # A source of findings is a section with content under a `## … review:` or `## Review record` heading. A pull
+  # request without one, the unfilled template line (`<sha>`), an owed record and docs/reviews/README.md are none.
+  python3 -I - "$tmp/reports.txt" "$tmp/pr.json" <<'PY'
+import json, re, sys
+reports, prj = (open(a, encoding="utf-8", errors="replace").read() for a in sys.argv[1:3])
+texts = [reports]
+try:
+    pr = json.loads(prj)
+except ValueError:
+    pr = None
+if isinstance(pr, dict):
+    texts.append(str(pr.get("body") or ""))
+    texts += [str(c.get("body") or "") for c in pr.get("comments") or [] if isinstance(c, dict)]
+for text in texts:
+    inside = False
+    for line in re.sub(r"<!--.*?-->", "", text, flags=re.S).splitlines():
+        if re.match(r"(## |=== )", line):
+            inside = bool(re.match(r"## (Review record\s*$|(.* )?[Rr]eview:)", line))
+        elif inside and line.strip() and "<sha>" not in line:
+            sys.exit(0)
+sys.exit(3)
+PY
+  rc=$?
+  if ((rc == 3)); then
+    echo "cross-review: no earlier findings to re-check (no review report under docs/reviews/ through $t, and no filled Review record or review report in a pull request); nothing sent" >&2
     exit 2
   fi
+  ((rc == 0)) || exit 1
   size=$(cat "$tmp/diff.txt" "$tmp/log.txt" "$tmp/reports.txt" "$tmp/pr.json" | wc -c | tr -d ' ')
   ((size > MAX_BYTES)) && {
     echo "delta is $size bytes with its reports and pull request (> 600 KB); narrow the range" >&2
