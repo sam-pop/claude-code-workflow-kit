@@ -43,7 +43,8 @@ Route by the risk tier and the writer's model:
 
 | Tier | Seats, in order |
 |---|---|
-| Low, Medium | One cross-review (`scripts/cross-review.sh diff <base>`, Codex first) when a provider extra is on; otherwise, or when it exits 3 or 6, the reviewer agent |
+| Low | ONE review, by Codex (`scripts/cross-review.sh diff <base>`); the next seat runs only when Codex is out of quota or fails. With no provider extra on, or when it exits 3 or 6, the reviewer agent |
+| Medium | One cross-review (`scripts/cross-review.sh diff <base>`, Codex first) when a provider extra is on; otherwise, or when it exits 3 or 6, the reviewer agent |
 | High | The cross-review (`high <base>`, Codex first), then the reviewer agent once on a Claude model one tier above the writer: Fable for an Opus or a Sonnet writer; with profiles on, pass it `model: "fable"` (High only) |
 
 Each seat reviews once. Every fix made after a review gets a delta check, `scripts/cross-review.sh delta <from> <to>`: `<from>` is the commit the review saw, `<to>` the fixed one. Only the fix commits are sent, with their messages, the review reports under `docs/reviews/` that `<to>` holds, and the pull request's body and comments; with neither a report nor a pull request there is nothing to re-check and it exits 2. The report's first line is `delta: fixed` or `delta: not fixed`; then one line per earlier finding (`fixed`, `partly`, `not fixed` or `parked`, with no severity tag); then each new finding as `NEW [Critical|Important|Minor|Nit] file:line`; then `Not checked:`. The prompt carries a severity rubric. Each delta report is saved as `docs/reviews/<date>-<time>-<sha>-delta-r<n>.md`, a new round number each time, so a body-only round on the same commit never overwrites the round before. The pull request records the seats on its `Seats:` line.
@@ -148,7 +149,7 @@ The cross-reviewer is the one agent that asks another model family for a second 
 
 ### claude
 
-`scripts/extras.sh on claude` moves `scripts/cross-review-claude.sh` from `.claude/optional/` into `scripts/`. It needs the `claude` CLI on `PATH`. With it on, a run is owed only when Codex, Antigravity and Claude all fail. It runs `claude -p` with `CROSS_REVIEW_CLAUDE_MODEL` (default `opus`) from the seat's empty directory (no project settings, hooks or `CLAUDE.md` of the change under review load), with the prompt on stdin and only read-only tools: Read, Grep and Glob, no Bash (the prompt already holds the diff, the commit log and the pull request), in `dontAsk` mode with no MCP server and no saved session. It is the same model family as the session, so it is a second pass rather than a cross-model opinion; note that on the Review record.
+`scripts/extras.sh on claude` moves `scripts/cross-review-claude.sh` from `.claude/optional/` into `scripts/`. It needs the `claude` CLI on `PATH`. With it on, a run is owed only when Codex, Antigravity and Claude all fail. It runs `claude -p` with `CROSS_REVIEW_CLAUDE_MODEL` (default `opus`) from the seat's empty directory (no project settings, hooks or `CLAUDE.md` of the change under review load), with the prompt on stdin and only read-only tools: Read, Grep and Glob, no Bash (the prompt already holds the diff, the commit log and the pull request), in `dontAsk` mode with no MCP server and no saved session. The report header names the model that served the review, when the CLI reports it, else the configured one. It is the same model family as the session, so it is a second pass rather than a cross-model opinion; note that on the Review record.
 
 ### profiles
 

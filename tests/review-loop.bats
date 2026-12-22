@@ -255,8 +255,9 @@ Glob
 dontAsk
 --strict-mcp-config
 --no-session-persistence
+--verbose
 --output-format
-text"
+json"
   grep -q '^=== BEGIN DIFF ===$' "$STUB_LOG/claude-1.stdin"
   read -r cwd entries <"$STUB_LOG/claude-1.cwd"
   [[ "$cwd" != "$(pwd -P)"* && "$entries" == entries=0 ]] || fail "claude ran in $cwd ($entries)"
@@ -274,6 +275,48 @@ text"
     assert_output --partial "CROSS_REVIEW_CLAUDE_MODEL"
   done
   assert_equal "$(claude_calls)" 1
+}
+
+# claude_json <served model> <text>: what `claude -p --verbose --output-format json` prints (checked against the real CLI).
+claude_json() {
+  python3 -I -c 'import json,sys
+print(json.dumps([{"type":"system","subtype":"init","model":"claude-init-9"},
+  {"type":"assistant","message":{"model":sys.argv[1],"content":[{"type":"text","text":sys.argv[2]}]}},
+  {"type":"result","result":sys.argv[2]}]))' "$1" "$2"
+}
+
+@test "claude seat: the header names the model that served the review, and the report is the review text, not the JSON" {
+  on_and_publish claude
+  echo change >>src/app.txt
+  CROSS_REVIEW_ORDER=claude STUB_CLAUDE_OUTPUT=$(claude_json claude-opus-5-6 $'### Summary\nsérved ok\nVERDICT: MERGE') run seat high
+  assert_success
+  assert_line --index 0 --regexp ' — claude-opus-5-6/default — commit [0-9a-f]+$'
+  assert_line "sérved ok"
+  assert_line "VERDICT: MERGE"
+  refute_output --partial '"type"'
+}
+
+@test "claude seat: with no served model in the JSON the header falls back to the alias" {
+  on_and_publish claude
+  echo change >>src/app.txt
+  for out in '{"type":"result","result":"ok\nVERDICT: MERGE"}' "$(claude_json '<synthetic>' $'ok\nVERDICT: MERGE')"; do
+    CROSS_REVIEW_ORDER=claude STUB_CLAUDE_OUTPUT="$out" run seat high
+    assert_success
+    assert_line --index 0 --regexp ' — opus/default — '
+    assert_line "VERDICT: MERGE"
+    refute_output --partial '"type"'
+  done
+}
+
+@test "claude seat: a usage limit inside the JSON is a usage limit; JSON with no result text is no review" {
+  on_and_publish claude
+  echo change >>src/app.txt
+  CROSS_REVIEW_ORDER=claude STUB_CLAUDE_EXIT=1 STUB_CLAUDE_OUTPUT=$(claude_json '<synthetic>' "You've hit your limit · resets 3pm") run seat high
+  assert_failure 6
+  assert_output --partial "claude: unavailable, prompt handed over (quota or usage limit)"
+  CROSS_REVIEW_ORDER=claude STUB_CLAUDE_OUTPUT='[{"type":"result","subtype":"error_max_turns"}]' run seat high
+  assert_failure 6
+  assert_output --partial "claude: unavailable, prompt handed over (no response)"
 }
 
 @test "owed only when all three seats fail; when the Claude seat reports the run is a review" {

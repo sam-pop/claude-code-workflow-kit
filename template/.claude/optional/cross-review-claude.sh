@@ -5,10 +5,12 @@
 # waits in .claude/optional/. `scripts/extras.sh on claude` moves it. The seat checks it against the base branch
 # before it runs (docs/rollout.md, Extras, Cross-review seat).
 #
-# The model is CROSS_REVIEW_CLAUDE_MODEL (the seat checks its shape; default claude-opus-5-5), at the CLI's default
-# effort. The call, from the seat's empty directory (as for every provider: a project .claude/settings.json, hook
-# or CLAUDE.md in the change under review is never loaded), with the prompt on stdin: claude -p --model <m> --tools Read,Grep,Glob --allowedTools Read Grep Glob
-# --permission-mode dontAsk --strict-mcp-config --no-session-persistence --output-format text. Read-only tools only:
+# The model is CROSS_REVIEW_CLAUDE_MODEL (the seat checks its shape; default opus), at the CLI's default effort; the
+# report header names the model that served the review when the CLI's JSON says it, else the configured one. The
+# call, from the seat's empty directory (as for every provider: a project .claude/settings.json, hook or CLAUDE.md
+# in the change under review is never loaded), with the prompt on stdin: claude -p --model <m> --tools Read,Grep,Glob
+# --allowedTools Read Grep Glob --permission-mode dontAsk --strict-mcp-config --no-session-persistence --verbose
+# --output-format json. Read-only tools only:
 # no Bash, Edit, Write or WebFetch, and no MCP server. No Bash at all: a prefix rule such as Bash(git diff:*) also
 # allows `git diff --output=<path>`, which writes a file; the prompt already holds the diff, the log and the pull
 # request. Ceiling: the Read tool can open any file the account can read, as Codex's read-only sandbox can.
@@ -23,7 +25,7 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
 fi
 
 adapter_run() {
-  local prompt=$1 empty=$2 out=$3 limit=$4 rc bin last
+  local prompt=$1 empty=$2 out=$3 limit=$4 rc bin last served
   put "$out" title Claude
   put "$out" model "$CLAUDE_MODEL"
   put "$out" effort default
@@ -35,7 +37,7 @@ adapter_run() {
     return 0
   fi
   printf '%s\0' "$bin" -p --model "$CLAUDE_MODEL" --tools Read,Grep,Glob --allowedTools Read Grep Glob \
-    --permission-mode dontAsk --strict-mcp-config --no-session-persistence --output-format text >"$out/argv.z"
+    --permission-mode dontAsk --strict-mcp-config --no-session-persistence --verbose --output-format json >"$out/argv.z"
   run_limited "$limit" "$empty" "$prompt" "$out/stdout" "$out/stderr" "$out/argv.z"
   rc=$?
   if ((rc == 126)); then # the runner's own pre-start failure: claude never ran, nothing was handed over
@@ -45,21 +47,47 @@ adapter_run() {
     return 0
   fi
   put "$out" handed yes
-  last=$(cat "$out/stderr" "$out/stdout" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -n 1 | cut -c1-80)
+  # The review text goes to <out>/text; the model of the last assistant row (--verbose lists the rows) is printed.
+  # Output that is not the CLI's JSON is kept as it is, and the header keeps the configured model.
+  served=$(
+    python3 -I - "$out/stdout" "$out/text" <<'PY'
+import json, re, sys
+raw = open(sys.argv[1], "rb").read()
+text, model = raw, ""
+try:
+    rows = json.loads(raw.decode("utf-8"))
+except ValueError:
+    rows = None
+rows = [r for r in (rows if isinstance(rows, list) else [rows]) if isinstance(r, dict)]
+if any(r.get("type") == "result" for r in rows):
+    text = b""
+    for r in rows:
+        if r.get("type") == "result" and isinstance(r.get("result"), str):
+            text = r["result"].encode("utf-8", "replace") + b"\n"
+        m = r.get("message") if r.get("type") == "assistant" else None
+        m = m.get("model") if isinstance(m, dict) else None
+        if isinstance(m, str) and re.match(r"[A-Za-z0-9][A-Za-z0-9._:/@-]*\Z", m):  # not "<synthetic>"
+            model = m
+open(sys.argv[2], "wb").write(text)
+print(model)
+PY
+  ) || return 1
+  [[ -n "$served" ]] && put "$out" model "$served"
+  last=$(cat "$out/stderr" "$out/text" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -n 1 | cut -c1-80)
   if ((rc == 124)); then
     put "$out" status unavailable
     put "$out" reason "timed out after $limit s"
-  elif ((rc != 0)) && grep -Eq "^(Claude AI usage limit reached|You('|’)ve hit your (usage )?limit)" "$out/stdout" "$out/stderr" 2>/dev/null; then
+  elif ((rc != 0)) && grep -Eq "^(Claude AI usage limit reached|You('|’)ve hit your (usage )?limit)" "$out/text" "$out/stderr" 2>/dev/null; then
     put "$out" status unavailable
     put "$out" reason "quota or usage limit"
   elif ((rc != 0)); then
     put "$out" status unavailable
     put "$out" reason "failed (exit $rc: $last)"
-  elif [[ -z "$(tr -d '[:space:]' <"$out/stdout")" ]]; then
+  elif [[ -z "$(tr -d '[:space:]' <"$out/text")" ]]; then
     put "$out" status unavailable
     put "$out" reason "no response"
   else
-    cp -- "$out/stdout" "$out/report.md" || return 1
+    cp -- "$out/text" "$out/report.md" || return 1
     put "$out" status reported
   fi
   return 0
