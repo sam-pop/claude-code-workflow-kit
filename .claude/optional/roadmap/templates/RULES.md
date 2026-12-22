@@ -60,9 +60,10 @@ Triage → Next → In progress → In review → Done, with Blocked and Parked 
 One session works one issue, from start to Done, then stops; the next issue starts in a new session.
 
 1. **Start.** The first reply says `Session: #<n> — scope: <the issue's ask in one line>`. Work outside that scope becomes a `triage,discovered` issue, or a new session if the owner wants it now.
-2. **Paperwork rides the pull request.** Review reports and any `docs/decisions.md` entry are committed on the pull request's branch before merge, so the merge leaves nothing behind. A commit that adds only paperwork needs green checks, not another review.
-3. **Finish.** At Done the report opens with `🏁 #<n> done — good place to stop.`, then three lines: proof (merge commit, checks, prod checks run), follow-ups filed as issues, and the next board item. In the same turn, update and close the issue. Then stop. A finished phase says `⏸ #<n> phase N done (PR #<m>); next: …` instead.
-4. **Closes or Refs.** `Closes #<n>` only when the merge finishes the issue; `Refs #<n>` for a release, a flag switch-on, a production operation or a phase.
+2. **Every fix after a review gets a delta.** Run `scripts/cross-review.sh delta <reviewed sha> <fixed sha>` and decide pass or fail by the Delta rule in `docs/rollout.md` (Review seats), from the per-finding lines; fill in the pull request's `## Review record`.
+3. **Paperwork rides the pull request.** Review reports and any `docs/decisions.md` entry are committed on the pull request's branch before merge, so the merge leaves nothing behind. A commit that adds only paperwork needs green checks, not another review.
+4. **Finish.** At Done the report opens with `🏁 #<n> done — good place to stop.`, then three lines: proof (merge commit, checks, prod checks run), follow-ups filed as issues, and the next board item. In the same turn, update and close the issue. Then stop. A finished phase says `⏸ #<n> phase N done (PR #<m>); next: …` instead.
+5. **Closes or Refs.** `Closes #<n>` only when the merge finishes the issue; `Refs #<n>` for a release, a flag switch-on, a production operation or a phase.
 
 ## Shared resources (one owner at a time)
 

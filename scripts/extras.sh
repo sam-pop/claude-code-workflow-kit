@@ -12,6 +12,7 @@
 # Extras (docs/rollout.md, Extras), one file each except roadmap, a directory:
 #   codex          scripts/cross-review-codex.sh
 #   antigravity    scripts/cross-review-antigravity.sh
+#   claude         scripts/cross-review-claude.sh (the headless Claude seat, the last fallback)
 #   profiles       scripts/set-models.sh
 #   verify-review  scripts/verify-review.sh
 #   metrics        scripts/review-stats.sh
@@ -26,7 +27,7 @@
 # Exit codes: 0 ok (status: no warnings), 1 refused or failed (status: warnings), 2 usage or unknown extra.
 set -uo pipefail
 cd "${KIT_EXTRAS_REPO:-$(dirname "$0")/..}" || exit 1
-EXTRAS="codex antigravity profiles verify-review metrics roadmap"
+EXTRAS="codex antigravity claude profiles verify-review metrics roadmap"
 
 usage() {
   sed -n '3p' "$0" | sed 's/^# //' >&2
@@ -39,6 +40,7 @@ file_of() {
   case "$1" in
     codex) echo cross-review-codex.sh ;;
     antigravity) echo cross-review-antigravity.sh ;;
+    claude) echo cross-review-claude.sh ;;
     profiles) echo set-models.sh ;;
     verify-review) echo verify-review.sh ;;
     metrics) echo review-stats.sh ;;
@@ -138,6 +140,10 @@ switch() { # on|off name
   if [[ "$want" == on && "$x" == codex ]]; then
     [[ -n "$(find_cli codex)" ]] || echo "warn: Codex CLI not installed (see https://learn.chatgpt.com/docs/non-interactive-mode)"
     echo "Codex sees each High-risk diff and the release range, which leave for OpenAI. On client work, get the client's OK first and record it. Not available on Review-only."
+  fi
+  if [[ "$want" == on && "$x" == claude ]]; then
+    command -v claude >/dev/null || echo "warn: the claude CLI is not on PATH"
+    echo "The headless Claude seat reviews when Codex and Antigravity cannot, with read-only tools from an empty directory; same model family as the session, so it is a second pass, not a cross-model opinion. Model: CROSS_REVIEW_CLAUDE_MODEL (default opus)."
   fi
   if [[ "$want" == on && "$x" == roadmap ]]; then
     command -v gh >/dev/null || echo "warn: gh (GitHub CLI) is not installed; every roadmap command but init, get, check --offline, adopt extract and adopt freeze needs it"
