@@ -405,6 +405,10 @@ sys.exit(0 if any("scripts/session-drift-hook.sh" in h["command"] and h["timeout
   grep -q 'model: "fable"' template/docs/rollout.md
 }
 
+@test "rollout.md: a delta without gh or a pull request goes on only with a review report, else exit 2" {
+  grep -qF 'without gh, or with no pull request, the prompt says so and the run goes on only when `<to>` holds a review report under `docs/reviews/`; with none there, nothing is sent and it exits 2' template/docs/rollout.md
+}
+
 @test "template/ names no project, client, tool prefix or Orca" {
   run grep -rnE 'Cronxi|Kronos|CRONXI|Orca' template/
   assert_failure 1

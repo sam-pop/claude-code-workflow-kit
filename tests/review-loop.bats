@@ -368,6 +368,32 @@ print(json.dumps([{"type":"system","subtype":"init","model":"claude-init-9"},
   assert_output --partial "claude: unavailable, prompt handed over (no response)"
 }
 
+@test "diff is one review: CROSS_REVIEW_MODE=both starts one provider, and the next only when it cannot review" {
+  on_and_publish antigravity
+  echo change >>src/app.txt
+  CROSS_REVIEW_MODE=both run seat diff
+  assert_success
+  assert_line --index 0 --regexp '^## Codex review: diff '
+  assert_equal "$(codex_calls)" 1
+  assert_equal "$(find "$STUB_LOG" -name 'agy.*.argv0' | wc -l | tr -d ' ')" 0
+  STUB_CODEX_RC=1 STUB_CODEX_ERR="boom" CROSS_REVIEW_MODE=both run seat diff
+  assert_success
+  assert_line --index 0 --regexp '^## Antigravity review: diff '
+}
+
+@test "claude seat: JSON with no result row, or an error result, is no review" {
+  on_and_publish claude
+  echo change >>src/app.txt
+  for out in '[{"type":"assistant","message":{"model":"claude-opus-5-6","content":[{"type":"text","text":"VERDICT: MERGE"}]}}]' \
+    '{"type":"error","error":"VERDICT: MERGE"}' '[]' 'null' \
+    '[{"type":"result","is_error":true,"result":"API Error: 500\nVERDICT: MERGE"}]'; do
+    CROSS_REVIEW_ORDER=claude STUB_CLAUDE_OUTPUT="$out" run seat high
+    assert_failure 6
+    assert_output --partial "claude: unavailable, prompt handed over ("
+    refute_line "VERDICT: MERGE"
+  done
+}
+
 @test "owed only when all three seats fail; when the Claude seat reports the run is a review" {
   on_and_publish antigravity claude
   echo change >>src/app.txt

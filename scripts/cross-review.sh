@@ -2,7 +2,7 @@
 # Second-opinion review by another model family (the cross-review seat), for the cross-reviewer agent.
 # Usage: scripts/cross-review.sh <high [base] | diff [base] | release [from-ref] | delta <from> <to> | plan <file> | guard | find-cli <codex|agy>>
 #   high [base]       the working tree against the merge-base with <base> (default: the base branch)
-#   diff [base]       the same as high, but never both-on-High: CROSS_REVIEW_HIGH_BOTH_UNTIL is ignored (Low and Medium)
+#   diff [base]       the same as high, but one review (Low and Medium): no both-on-High window, and both runs as fallback
 #   release [from]    from <from-ref> (default: the newest tag on the base branch) to HEAD
 #   delta <from> <to> a re-check of the fix commits <from>..<to> only, against the findings they answer: the earlier
 #                     review reports on the branch, the pull request's body and comments (gh), the commit messages
@@ -748,6 +748,8 @@ if [[ "$MODE" == high && -n "$UNTIL" ]]; then
     WINDOW_NOTE="both-on-High window until $UNTIL"
   fi
 fi
+# Low and Medium get one review (docs/rollout.md, Review seats), whatever the mode says.
+[[ "$MODE" == diff && "$SEAT_MODE" == both ]] && SEAT_MODE=fallback
 
 # The providers that are on: in the order, with their adapter at scripts/.
 ENABLED=()

@@ -14,6 +14,7 @@
 # no Bash, Edit, Write or WebFetch, and no MCP server. No Bash at all: a prefix rule such as Bash(git diff:*) also
 # allows `git diff --output=<path>`, which writes a file; the prompt already holds the diff, the log and the pull
 # request. Ceiling: the Read tool can open any file the account can read, as Codex's read-only sandbox can.
+# JSON with no result row, or with a result row that has is_error true, is no review: the next seat runs.
 # A limit is only the CLI's own line (`Claude AI usage limit reached…`, `You've hit your limit…`) with a failed
 # exit: a review that quotes such a line is still a review.
 # Contract: adapter_run <prompt-file> <empty-dir> <out-dir> <limit-s> writes <out-dir>/result (put lines: title,
@@ -48,22 +49,27 @@ adapter_run() {
   fi
   put "$out" handed yes
   # The review text goes to <out>/text; the model of the last assistant row (--verbose lists the rows) is printed.
-  # Output that is not the CLI's JSON is kept as it is, and the header keeps the configured model.
+  # Output that is not JSON is kept as it is, and the header keeps the configured model. An error result leaves
+  # <out>/is_error; its text stays, for the usage-limit check.
   served=$(
-    python3 -I - "$out/stdout" "$out/text" <<'PY'
+    python3 -I - "$out/stdout" "$out/text" "$out/is_error" <<'PY'
 import json, re, sys
 raw = open(sys.argv[1], "rb").read()
 text, model = raw, ""
 try:
     rows = json.loads(raw.decode("utf-8"))
 except ValueError:
-    rows = None
-rows = [r for r in (rows if isinstance(rows, list) else [rows]) if isinstance(r, dict)]
-if any(r.get("type") == "result" for r in rows):
+    pass
+else:
     text = b""
-    for r in rows:
-        if r.get("type") == "result" and isinstance(r.get("result"), str):
-            text = r["result"].encode("utf-8", "replace") + b"\n"
+    for r in rows if isinstance(rows, list) else [rows]:
+        if not isinstance(r, dict):
+            continue
+        if r.get("type") == "result":
+            if r.get("is_error") is True:
+                open(sys.argv[3], "w").close()
+            if isinstance(r.get("result"), str):
+                text = r["result"].encode("utf-8", "replace") + b"\n"
         m = r.get("message") if r.get("type") == "assistant" else None
         m = m.get("model") if isinstance(m, dict) else None
         if isinstance(m, str) and re.match(r"[A-Za-z0-9][A-Za-z0-9._:/@-]*\Z", m):  # not "<synthetic>"
@@ -83,6 +89,9 @@ PY
   elif ((rc != 0)); then
     put "$out" status unavailable
     put "$out" reason "failed (exit $rc: $last)"
+  elif [[ -e "$out/is_error" ]]; then
+    put "$out" status unavailable
+    put "$out" reason "error result: $last"
   elif [[ -z "$(tr -d '[:space:]' <"$out/text")" ]]; then
     put "$out" status unavailable
     put "$out" reason "no response"
