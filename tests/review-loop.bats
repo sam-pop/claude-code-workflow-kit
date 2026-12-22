@@ -176,7 +176,8 @@ mk_bare_delta() {
 @test "delta: a pull request that records no findings is no source: exit 2, nothing sent" {
   mk_bare_delta
   tpl=$(cat "$KIT/template/.claude/optional/roadmap/templates/pull_request_template.md")
-  for body in "" "Adds a feature" $'## Review record\n\n## Notes\nx' "$tpl" "${tpl//$'\n'/$'\r\n'}"; do
+  for body in "" "Adds a feature" $'## Review record\n\n## Notes\nx' $'## Review record\n- Review owed' \
+    $'## Review record\n- Codex · head abc1234 · NEEDS FIXES · Critical 0, Important 3' "$tpl" "${tpl//$'\n'/$'\r\n'}"; do
     gh_pr "$body" "looks nice"
     run seat delta "$FROM" HEAD
     assert_failure 2
